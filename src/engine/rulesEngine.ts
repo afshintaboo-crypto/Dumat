@@ -2,6 +2,8 @@ import type {
   AbilityKey,
   CharacterAction,
   CharacterSheet,
+  CompanionControlRules,
+  CompanionCreature,
   ComputedAbility,
   ComputedCharacter,
   ComputedSkill,
@@ -106,6 +108,100 @@ export function proficiencyMultiplier(tier: ProficiencyTier): number {
     default:
       return 0;
   }
+}
+
+export function createDefaultCompanionControlRules(): CompanionControlRules {
+  return {
+    summonAction: null,
+    commandAction: null,
+    initiativeRule: null,
+    duration: null,
+    scaling: null,
+    recoveryRule: null,
+    notes: '',
+  };
+}
+
+export function normalizeCompanion(raw: Partial<CompanionCreature>): CompanionCreature {
+  const hpMax = Math.max(1, Math.trunc(raw.hpMax ?? 10));
+  const hpCurrent = Math.max(0, Math.min(hpMax, Math.trunc(raw.hpCurrent ?? hpMax)));
+  const walkSpeed =
+    raw.speeds?.walk ??
+    (typeof raw.speed === 'string' ? Math.trunc(Number(raw.speed.match(/\d+/)?.[0] ?? 30)) : 30);
+
+  return {
+    id: raw.id || crypto.randomUUID(),
+    name: raw.name || 'Unnamed Companion',
+    subtitle: raw.subtitle,
+    statBlockName: raw.statBlockName,
+    kind: raw.kind || 'companion',
+    size: raw.size,
+    creatureType: raw.creatureType || 'Beast',
+    alignment: raw.alignment,
+    ac: Math.max(1, Math.trunc(raw.ac ?? 10)),
+    acLabel: raw.acLabel,
+    hpCurrent,
+    hpMax,
+    hpTemp: Math.max(0, Math.trunc(raw.hpTemp ?? 0)),
+    hitDice: raw.hitDice,
+    initiative: raw.initiative ?? null,
+    initiativeScore: raw.initiativeScore ?? null,
+    challengeRating: raw.challengeRating ?? null,
+    proficiencyBonus: raw.proficiencyBonus ?? null,
+    xp: raw.xp ?? null,
+    speed: raw.speed || `${walkSpeed} ft`,
+    speeds: raw.speeds ?? {
+      walk: walkSpeed,
+      fly: 0,
+      climb: 0,
+      swim: 0,
+      hover: false,
+    },
+    abilities: raw.abilities,
+    savingThrows: raw.savingThrows ?? {},
+    skills: raw.skills ?? {},
+    senses: raw.senses ?? {},
+    languages: Array.isArray(raw.languages) ? raw.languages : [],
+    damageVulnerabilities: Array.isArray(raw.damageVulnerabilities)
+      ? raw.damageVulnerabilities
+      : [],
+    damageResistances: Array.isArray(raw.damageResistances) ? raw.damageResistances : [],
+    damageImmunities: Array.isArray(raw.damageImmunities) ? raw.damageImmunities : [],
+    conditionImmunities: Array.isArray(raw.conditionImmunities) ? raw.conditionImmunities : [],
+    conditions: Array.isArray(raw.conditions) ? raw.conditions : [],
+    traits: Array.isArray(raw.traits) ? raw.traits : [],
+    actions: Array.isArray(raw.actions) ? raw.actions : [],
+    bonusActions: Array.isArray(raw.bonusActions) ? raw.bonusActions : [],
+    reactions: Array.isArray(raw.reactions) ? raw.reactions : [],
+    controlRules: raw.controlRules
+      ? { ...createDefaultCompanionControlRules(), ...raw.controlRules }
+      : null,
+    assets: raw.assets ?? {},
+    sourceReference: raw.sourceReference,
+    importNotes: Array.isArray(raw.importNotes) ? raw.importNotes : [],
+    attackSummary: raw.attackSummary ?? '',
+    notes: raw.notes ?? '',
+    active: raw.active !== false,
+  };
+}
+
+export function applyDamageOrHealToCompanion(
+  comp: CompanionCreature,
+  kind: 'damage' | 'heal',
+  amount: number,
+): CompanionCreature {
+  const cleanAmount = Math.max(0, Math.trunc(amount));
+  if (cleanAmount <= 0) return comp;
+  let hpCurrent = comp.hpCurrent;
+  let hpTemp = Math.max(0, comp.hpTemp ?? 0);
+  if (kind === 'damage') {
+    const absorbed = Math.min(hpTemp, cleanAmount);
+    hpTemp -= absorbed;
+    hpCurrent = Math.max(0, hpCurrent - (cleanAmount - absorbed));
+  } else {
+    hpCurrent = Math.min(comp.hpMax, hpCurrent + cleanAmount);
+  }
+  return { ...comp, hpCurrent, hpTemp };
 }
 
 export function createDefaultSummonControlRules(): SummonControlRules {
@@ -393,7 +489,9 @@ export function normalizeSheet(
     currency: { ...base.currency, ...(raw.currency ?? {}) },
     attunementMaxOverride: raw.attunementMaxOverride ?? null,
     features: Array.isArray(raw.features) ? raw.features : [],
-    companions: Array.isArray(raw.companions) ? raw.companions : [],
+    companions: Array.isArray(raw.companions)
+      ? raw.companions.map((c) => normalizeCompanion(c))
+      : [],
     summons: Array.isArray(raw.summons) ? raw.summons.map((s) => normalizeSummon(s)) : [],
     summonControlRules: raw.summonControlRules
       ? { ...createDefaultSummonControlRules(), ...raw.summonControlRules }

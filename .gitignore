@@ -20,6 +20,9 @@ Thumbs.db
 
 # Private campaign imports & secrets (never publish to GitHub)
 *Dumat_Codex_Complete_Import*
+*Dumat_Seren_Companions_Import*
 dumat_character_index.json
+seren_companions_index.json
 assets/melly/
+assets/seren/
 *.secret.*

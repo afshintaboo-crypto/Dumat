@@ -7,10 +7,11 @@ import {
   Minus,
   Plus,
   RotateCcw,
-  Shield,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
+import { normalizeCompanion } from '../../engine/rulesEngine';
 import type {
   AlternativeForm,
   CharacterSheet,
@@ -21,22 +22,32 @@ import type {
   FormKind,
 } from '../../types/codex';
 import { OrnateCard } from '../FantasyArt';
+import { CompanionSheetCard } from './CompanionSheetCard';
 
 interface CompanionsFormsPanelProps {
   sheet: CharacterSheet;
   computed: ComputedCharacter;
+  isDm: boolean;
+  signedUrls: Record<string, string>;
   onUpdateSheet: (
     updater: (prev: CharacterSheet) => CharacterSheet,
     summary: string,
     immediate?: boolean,
   ) => void;
+  onRollD20: (label: string, modifier: number) => Promise<void>;
+  onRollExpression: (expression: string, label: string) => Promise<void>;
 }
 
 export function CompanionsFormsPanel({
   sheet,
   computed,
+  isDm,
+  signedUrls,
   onUpdateSheet,
+  onRollD20,
+  onRollExpression,
 }: CompanionsFormsPanelProps) {
+  const [lightboxImage, setLightboxImage] = useState<{ title: string; url: string } | null>(null);
   // Multiclass form
   const [clsName, setClsName] = useState('');
   const [clsSub, setClsSub] = useState('');
@@ -96,7 +107,7 @@ export function CompanionsFormsPanel({
     e.preventDefault();
     if (!compName.trim()) return;
     const hp = Math.max(1, Math.trunc(Number(compHp) || 10));
-    const entry: CompanionCreature = {
+    const entry: CompanionCreature = normalizeCompanion({
       id: crypto.randomUUID(),
       name: compName.trim(),
       kind: compKind,
@@ -108,7 +119,7 @@ export function CompanionsFormsPanel({
       attackSummary: compAtk.trim(),
       notes: '',
       active: true,
-    };
+    });
     onUpdateSheet(
       (prev) => ({ ...prev, companions: [...prev.companions, entry] }),
       `Summoned/added companion: ${entry.name}`,
@@ -149,6 +160,146 @@ export function CompanionsFormsPanel({
 
   return (
     <div className="flex flex-col gap-4">
+      {/* FAMILIARS, COMPANIONS & BEASTS (Prioritized first) */}
+      <OrnateCard className="p-4" glow="emerald">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-2">
+              <Dog className="w-4 h-4" />
+              Companions &amp; Familiars ({sheet.companions.length})
+            </h3>
+            <p className="text-[11px] text-zinc-400">
+              Independent companion sheets with HP, attacks, recharge trackers, conditions &amp; stat card references.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddComp((v) => !v)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/45 text-emerald-200 text-xs font-semibold transition"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Creature
+          </button>
+        </div>
+
+        {showAddComp && (
+          <form
+            onSubmit={handleAddCompanion}
+            className="grid grid-cols-2 sm:grid-cols-12 gap-2 mb-4 p-3.5 rounded-xl bg-black/50 border border-emerald-500/25"
+          >
+            <input
+              type="text"
+              value={compName}
+              onChange={(e) => setCompName(e.target.value)}
+              placeholder="Creature name (e.g. Hunty, Pip)"
+              className="col-span-2 sm:col-span-4 rounded-lg bg-black/60 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-amber-100"
+            />
+            <select
+              value={compKind}
+              onChange={(e) => setCompKind(e.target.value as CompanionKind)}
+              className="col-span-1 sm:col-span-3 rounded-lg bg-black/75 border border-emerald-500/25 px-2 py-1.5 text-xs text-zinc-100"
+            >
+              <option value="companion">Companion</option>
+              <option value="familiar">Familiar</option>
+              <option value="mount">Mount</option>
+              <option value="summon">Summon</option>
+            </select>
+            <input
+              type="text"
+              value={compType}
+              onChange={(e) => setCompType(e.target.value)}
+              placeholder="Type (e.g. Beast)"
+              className="col-span-1 sm:col-span-3 rounded-lg bg-black/60 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
+            />
+            <input
+              type="number"
+              value={compAc}
+              onChange={(e) => setCompAc(e.target.value)}
+              placeholder="AC"
+              className="col-span-1 sm:col-span-1 rounded-lg bg-black/60 border border-emerald-500/25 px-2 py-1.5 text-xs font-mono-num text-amber-100"
+            />
+            <input
+              type="number"
+              value={compHp}
+              onChange={(e) => setCompHp(e.target.value)}
+              placeholder="HP"
+              className="col-span-1 sm:col-span-1 rounded-lg bg-black/60 border border-emerald-500/25 px-2 py-1.5 text-xs font-mono-num text-emerald-200"
+            />
+            <input
+              type="text"
+              value={compSpeed}
+              onChange={(e) => setCompSpeed(e.target.value)}
+              placeholder="Speed"
+              className="col-span-1 sm:col-span-3 rounded-lg bg-black/60 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
+            />
+            <input
+              type="text"
+              value={compAtk}
+              onChange={(e) => setCompAtk(e.target.value)}
+              placeholder="Attacks / Traits"
+              className="col-span-2 sm:col-span-7 rounded-lg bg-black/60 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
+            />
+            <button
+              type="submit"
+              className="col-span-2 sm:col-span-2 rounded-lg bg-emerald-500 text-black text-xs font-bold py-1.5"
+            >
+              Add Creature
+            </button>
+          </form>
+        )}
+
+        {sheet.companions.length === 0 ? (
+          <p className="text-xs text-zinc-500 py-2">
+            No companions or familiars attached yet.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-4">
+            {sheet.companions.map((comp) => {
+              const statPath = comp.assets?.statBlockPath;
+              const statUrl = statPath
+                ? statPath.startsWith('http')
+                  ? statPath
+                  : signedUrls[statPath] ?? null
+                : null;
+              return (
+                <CompanionSheetCard
+                  key={comp.id}
+                  companion={comp}
+                  ownerName={sheet.identity.name}
+                  isDm={isDm}
+                  statCardUrl={statUrl}
+                  onUpdateCompanion={(updater, summary, immediate) =>
+                    onUpdateSheet(
+                      (prev) => ({
+                        ...prev,
+                        companions: prev.companions.map((c) =>
+                          c.id === comp.id ? updater(c) : c,
+                        ),
+                      }),
+                      summary,
+                      immediate,
+                    )
+                  }
+                  onUpdateOwnerSheet={onUpdateSheet}
+                  onDeleteCompanion={() =>
+                    onUpdateSheet(
+                      (prev) => ({
+                        ...prev,
+                        companions: prev.companions.filter((c) => c.id !== comp.id),
+                      }),
+                      `Removed companion ${comp.name}`,
+                      true,
+                    )
+                  }
+                  onRollD20={onRollD20}
+                  onRollExpression={onRollExpression}
+                  onOpenLightbox={(title, url) => setLightboxImage({ title, url })}
+                />
+              );
+            })}
+          </div>
+        )}
+      </OrnateCard>
+
       {/* ALTERNATIVE FORMS & TRANSFORMATIONS */}
       <OrnateCard className="p-4" glow="violet">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -399,189 +550,6 @@ export function CompanionsFormsPanel({
         )}
       </OrnateCard>
 
-      {/* FAMILIARS, COMPANIONS, SUMMONS & UNDEAD */}
-      <OrnateCard className="p-4" glow="emerald">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-2">
-              <Dog className="w-4 h-4" />
-              Familiars, Companions, Summons &amp; Undead ({sheet.companions.length})
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowAddComp((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/45 text-emerald-200 text-xs font-semibold transition"
-          >
-            <Plus className="w-3.5 h-3.5" /> Add Creature
-          </button>
-        </div>
-
-        {showAddComp && (
-          <form
-            onSubmit={handleAddCompanion}
-            className="grid grid-cols-2 sm:grid-cols-12 gap-2 mb-4 p-3.5 rounded-xl bg-black/50 border border-emerald-500/25"
-          >
-            <input
-              type="text"
-              value={compName}
-              onChange={(e) => setCompName(e.target.value)}
-              placeholder="Creature name (e.g. Pip, Risen Guard)"
-              className="col-span-2 sm:col-span-4 rounded-lg bg-black/60 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-amber-100"
-            />
-            <select
-              value={compKind}
-              onChange={(e) => setCompKind(e.target.value as CompanionKind)}
-              className="col-span-1 sm:col-span-3 rounded-lg bg-black/75 border border-emerald-500/25 px-2 py-1.5 text-xs text-zinc-100"
-            >
-              <option value="familiar">Familiar</option>
-              <option value="companion">Companion</option>
-              <option value="summon">Summon</option>
-              <option value="undead">Undead Thrall</option>
-              <option value="mount">Mount</option>
-            </select>
-            <input
-              type="text"
-              value={compType}
-              onChange={(e) => setCompType(e.target.value)}
-              placeholder="Type (e.g. Fey Owl)"
-              className="col-span-1 sm:col-span-3 rounded-lg bg-black/60 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
-            />
-            <input
-              type="number"
-              value={compAc}
-              onChange={(e) => setCompAc(e.target.value)}
-              placeholder="AC"
-              className="col-span-1 sm:col-span-1 rounded-lg bg-black/60 border border-emerald-500/25 px-2 py-1.5 text-xs font-mono-num text-amber-100"
-            />
-            <input
-              type="number"
-              value={compHp}
-              onChange={(e) => setCompHp(e.target.value)}
-              placeholder="HP"
-              className="col-span-1 sm:col-span-1 rounded-lg bg-black/60 border border-emerald-500/25 px-2 py-1.5 text-xs font-mono-num text-emerald-200"
-            />
-            <input
-              type="text"
-              value={compSpeed}
-              onChange={(e) => setCompSpeed(e.target.value)}
-              placeholder="Speed"
-              className="col-span-1 sm:col-span-3 rounded-lg bg-black/60 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
-            />
-            <input
-              type="text"
-              value={compAtk}
-              onChange={(e) => setCompAtk(e.target.value)}
-              placeholder="Attacks / Traits (e.g. Flyby, +4 Slam 1d6+2)"
-              className="col-span-2 sm:col-span-7 rounded-lg bg-black/60 border border-emerald-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
-            />
-            <button
-              type="submit"
-              className="col-span-2 sm:col-span-2 rounded-lg bg-emerald-500 text-black text-xs font-bold py-1.5"
-            >
-              Add Creature
-            </button>
-          </form>
-        )}
-
-        {sheet.companions.length === 0 ? (
-          <p className="text-xs text-zinc-500 py-2">
-            No familiars, pets, summons, or undead companions attached yet.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {sheet.companions.map((comp) => (
-              <div
-                key={comp.id}
-                className="rounded-xl bg-black/45 border border-emerald-500/20 p-3 flex flex-col gap-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-amber-100">{comp.name}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] uppercase">
-                        {comp.kind}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-zinc-400">
-                      {comp.creatureType} • <Shield className="w-3 h-3 inline text-amber-300" /> AC{' '}
-                      {comp.ac} • {comp.speed}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateSheet(
-                        (prev) => ({
-                          ...prev,
-                          companions: prev.companions.filter((c) => c.id !== comp.id),
-                        }),
-                        `Dismissed ${comp.name}`,
-                        true,
-                      )
-                    }
-                    className="p-1 text-zinc-500 hover:text-rose-400"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                {comp.attackSummary && (
-                  <p className="text-xs text-zinc-300">{comp.attackSummary}</p>
-                )}
-
-                <div className="flex items-center justify-between bg-black/45 rounded-lg px-2.5 py-1.5 text-xs">
-                  <span className="text-emerald-300">HP</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSheet(
-                          (prev) => ({
-                            ...prev,
-                            companions: prev.companions.map((c) =>
-                              c.id === comp.id
-                                ? { ...c, hpCurrent: Math.max(0, c.hpCurrent - 1) }
-                                : c,
-                            ),
-                          }),
-                          `Adjusted ${comp.name} HP`,
-                        )
-                      }
-                      className="p-1 rounded bg-zinc-900 border border-zinc-700 text-zinc-300"
-                    >
-                      <Minus className="w-3 h-3" />
-                    </button>
-                    <span className="font-mono-num font-bold text-amber-100">
-                      {comp.hpCurrent} / {comp.hpMax}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSheet(
-                          (prev) => ({
-                            ...prev,
-                            companions: prev.companions.map((c) =>
-                              c.id === comp.id
-                                ? { ...c, hpCurrent: Math.min(c.hpMax, c.hpCurrent + 1) }
-                                : c,
-                            ),
-                          }),
-                          `Healed ${comp.name}`,
-                        )
-                      }
-                      className="p-1 rounded bg-zinc-900 border border-zinc-700 text-zinc-300"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </OrnateCard>
-
       {/* MULTICLASSING & PROGRESSION */}
       <OrnateCard className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -719,6 +687,36 @@ export function CompanionsFormsPanel({
           </div>
         )}
       </OrnateCard>
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="max-w-3xl w-full rounded-2xl bg-[#0e1017] border border-emerald-400/45 p-4 flex flex-col gap-3 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-display text-sm font-bold text-amber-100">
+                {lightboxImage.title}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setLightboxImage(null)}
+                className="p-1.5 rounded-lg bg-black/60 text-zinc-300 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.title}
+              className="w-full max-h-[80vh] object-contain rounded-xl"
+            />
+          </div>
+        </div>
+      )}
 
       <span className="hidden">
         <Sparkles />

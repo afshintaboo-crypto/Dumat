@@ -255,6 +255,18 @@ Deno.serve(async (req: Request) => {
     // ------------------------------------------------------------------
     // 2. PLAYER DEVICE REQUEST & STATUS
     // ------------------------------------------------------------------
+    if (action === 'player.roster') {
+      const { data: players, error: rosterErr } = await supabase
+        .from('players')
+        .select('id, display_name')
+        .order('display_name', { ascending: true });
+
+      if (rosterErr) {
+        return errorResponse('Could not load player roster.', 500);
+      }
+      return jsonResponse({ players: players ?? [] });
+    }
+
     if (action === 'player.requestAccess') {
       const rawName = typeof body.playerName === 'string' ? body.playerName.trim() : '';
       const deviceLabel =
@@ -266,25 +278,19 @@ Deno.serve(async (req: Request) => {
         return errorResponse('Please enter a player name between 2 and 40 characters.', 400);
       }
 
-      const normalizedName = rawName.toLowerCase().replace(/\s+/g, ' ');
+      const normalizedName = rawName.toLowerCase().replace(/\s+/g, ' ').trim();
 
-      let { data: player } = await supabase
+      const { data: player } = await supabase
         .from('players')
         .select('id, display_name, normalized_name')
         .eq('normalized_name', normalizedName)
         .maybeSingle();
 
       if (!player) {
-        const { data: createdPlayer, error: createPlayerErr } = await supabase
-          .from('players')
-          .insert({ display_name: rawName, normalized_name: normalizedName })
-          .select('id, display_name, normalized_name')
-          .single();
-
-        if (createPlayerErr || !createdPlayer) {
-          return errorResponse('Could not register player profile.', 500);
-        }
-        player = createdPlayer;
+        return errorResponse(
+          'Player name not recognized. Please enter one of the 7 authorized campaign player names.',
+          403,
+        );
       }
 
       const rawDeviceToken = randomToken(32);
@@ -917,6 +923,94 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ results });
       }
 
+      if (action === 'dm.importSerenCompanions') {
+        const incoming = Array.isArray(body.companions) ? body.companions : [];
+        if (incoming.length === 0) {
+          return errorResponse('No companions provided.', 400);
+        }
+
+        const { data: serenRow, error: fetchErr } = await supabase
+          .from('characters')
+          .select('*')
+          .eq('codex_id', 'seren')
+          .eq('archived', false)
+          .single();
+
+        if (fetchErr || !serenRow) {
+          return errorResponse('Seren character record (codex_id = seren) not found.', 404);
+        }
+
+        const existingSheet = (serenRow.sheet ?? {}) as Record<string, unknown>;
+        const existingCompanions = Array.isArray(existingSheet.companions)
+          ? ([...existingSheet.companions] as Array<Record<string, unknown>>)
+          : [];
+
+        for (const rawImp of incoming) {
+          if (!rawImp || typeof rawImp !== 'object') continue;
+          const imp = rawImp as Record<string, unknown>;
+          const impId = String(imp.id ?? '');
+          const impName = String(imp.name ?? '').trim().toLowerCase();
+          const impStatName = String(imp.statBlockName ?? '').trim().toLowerCase();
+
+          const matchIdx = existingCompanions.findIndex((c) => {
+            const cId = String(c.id ?? '');
+            const cName = String(c.name ?? '').trim().toLowerCase();
+            return (
+              (impId && cId === impId) ||
+              (impName && cName === impName) ||
+              (impStatName && cName === impStatName)
+            );
+          });
+
+          if (matchIdx === -1) {
+            existingCompanions.push(imp);
+          } else {
+            const prev = existingCompanions[matchIdx];
+            const hpMax = Math.max(1, Math.trunc(Number(imp.hpMax ?? 10)));
+            const prevHp = Math.trunc(Number(prev.hpCurrent ?? hpMax));
+            existingCompanions[matchIdx] = {
+              ...imp,
+              hpCurrent: Math.min(hpMax, Math.max(0, prevHp)),
+              hpTemp: Math.max(0, Math.trunc(Number(prev.hpTemp ?? 0))),
+              conditions: Array.isArray(prev.conditions) ? prev.conditions : [],
+              active: prev.active !== undefined ? Boolean(prev.active) : Boolean(imp.active),
+              controlRules: prev.controlRules ?? imp.controlRules ?? null,
+            };
+          }
+        }
+
+        const nextSheet = { ...existingSheet, companions: existingCompanions };
+        const nextRevision = (serenRow.revision ?? 1) + 1;
+
+        const { data: updated, error: updErr } = await supabase
+          .from('characters')
+          .update({ sheet: nextSheet, revision: nextRevision })
+          .eq('id', serenRow.id)
+          .select('*')
+          .single();
+
+        if (updErr || !updated) {
+          return errorResponse('Failed to save Seren companions.', 500);
+        }
+
+        await supabase.from('character_history').insert({
+          character_id: serenRow.id,
+          revision: nextRevision,
+          actor_role: 'dm',
+          actor_name: 'Dungeon Master',
+          summary: `Imported/updated ${incoming.length} companions for ${serenRow.name}`,
+          snapshot: {
+            name: updated.name,
+            ruleset: updated.ruleset,
+            player_id: updated.player_id,
+            sheet: updated.sheet,
+          },
+        });
+
+        await broadcastSync('characters', updated.id);
+        return jsonResponse({ character: updated });
+      }
+
       return errorResponse('Unknown DM action', 400);
     }
 
@@ -1138,6 +1232,15 @@ Deno.serve(async (req: Request) => {
           for (const s of summons) {
             const assets = ((s as Record<string, unknown>)?.assets ?? {}) as Record<string, unknown>;
             for (const key of ['statBlockPath', 'livingPath', 'undeadPath', 'sheetPath']) {
+              if (typeof assets[key] === 'string') {
+                ownedSet.add(assets[key].trim().replace(/^\/+/, ''));
+              }
+            }
+          }
+          const companions = Array.isArray(sheetObj?.companions) ? sheetObj.companions : [];
+          for (const c of companions) {
+            const assets = ((c as Record<string, unknown>)?.assets ?? {}) as Record<string, unknown>;
+            for (const key of ['statBlockPath', 'portraitPath', 'sheetPath']) {
               if (typeof assets[key] === 'string') {
                 ownedSet.add(assets[key].trim().replace(/^\/+/, ''));
               }

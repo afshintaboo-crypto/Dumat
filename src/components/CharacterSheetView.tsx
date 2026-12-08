@@ -175,8 +175,12 @@ export function CharacterSheetView({
       if (s.assets?.statBlockPath) paths.add(s.assets.statBlockPath);
       if (s.assets?.sheetPath) paths.add(s.assets.sheetPath);
     }
+    for (const c of sheet.companions ?? []) {
+      if (c.assets?.statBlockPath) paths.add(c.assets.statBlockPath);
+      if (c.assets?.portraitPath) paths.add(c.assets.portraitPath);
+    }
     return Array.from(paths).sort().join('|');
-  }, [sheet.summons]);
+  }, [sheet.summons, sheet.companions]);
 
   useEffect(() => {
     if (!summonAssetPathsKey) return;
@@ -388,7 +392,12 @@ export function CharacterSheetView({
     },
     {
       id: 'companions',
-      label: 'Companions & Forms',
+      label:
+        character.codex_id === 'seren' ||
+        sheet.identity.codexId === 'seren' ||
+        sheet.companions.length > 0
+          ? 'Companions'
+          : 'Companions & Forms',
       icon: <Dog className="w-3.5 h-3.5" />,
       badge: sheet.companions.length + sheet.forms.length || undefined,
     },
@@ -1404,8 +1413,8 @@ export function CharacterSheetView({
         </OrnateCard>
       )}
 
-      {/* ORNATE GRIMOIRE TAB BAR */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-amber-500/20 pb-2">
+      {/* ORNATE GRIMOIRE TAB BAR (horizontally scrollable on mobile, wraps on desktop) */}
+      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 border-b border-amber-500/20 pb-2 overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -1413,7 +1422,7 @@ export function CharacterSheetView({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-display font-bold tracking-wider uppercase border transition ${
+              className={`shrink-0 min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-display font-bold tracking-wider uppercase border transition ${
                 isActive
                   ? 'bg-gradient-to-r from-amber-500/25 to-violet-500/20 border-amber-400 text-amber-100 shadow-[0_0_16px_rgba(212,175,55,0.18)]'
                   : 'bg-black/40 border-amber-500/15 text-zinc-400 hover:text-amber-100 hover:border-amber-400/40'
@@ -2023,7 +2032,11 @@ export function CharacterSheetView({
         <CompanionsFormsPanel
           sheet={sheet}
           computed={computed}
+          isDm={isDm}
+          signedUrls={signedUrls}
           onUpdateSheet={scheduleUpdate}
+          onRollD20={onRollD20}
+          onRollExpression={onRollExpression}
         />
       )}
 

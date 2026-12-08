@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   Bell,
   BookOpen,
   Crown,
+  Dices,
   LogOut,
   Radio,
   Scroll,
@@ -12,11 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import { CharacterSheetView } from './components/CharacterSheetView';
-import { CompendiumVault } from './components/CompendiumVault';
 import { DiceTray } from './components/DiceTray';
 import { DmCommandBar, DmLoginGate } from './components/DmPortal';
 import { CharacterCrest, DumatLogo, OrnateCard } from './components/FantasyArt';
 import { PlayerEntryGate, PlayerPendingCard } from './components/PlayerPortal';
+
+const CompendiumVault = lazy(() =>
+  import('./components/CompendiumVault').then((m) => ({ default: m.CompendiumVault })),
+);
 import { rollD20, rollDiceExpression } from './engine/dice';
 import { callCodex, subscribeToCodexSync, tokenStore } from './lib/supabase';
 import type {
@@ -75,6 +79,7 @@ export function App() {
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [rollMode, setRollMode] = useState<RollMode>('normal');
   const [showCompendium, setShowCompendium] = useState(false);
+  const [mobileDiceOpen, setMobileDiceOpen] = useState(false);
   const [homebrewRows, setHomebrewRows] = useState<HomebrewEntryRow[]>([]);
   const [notifications, setNotifications] = useState<PlayerNotificationRow[]>([]);
 
@@ -362,9 +367,9 @@ export function App() {
     playerStatus.status === 'approved';
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col overflow-x-hidden">
       {/* TOP NAVIGATION BAR */}
-      <header className="sticky top-0 z-30 backdrop-blur-md bg-[#09090d]/85 border-b border-amber-500/20">
+      <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] backdrop-blur-md bg-[#09090d]/85 border-b border-amber-500/20">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <DumatLogo className="w-10 h-10 shrink-0" />
@@ -486,16 +491,24 @@ export function App() {
           )}
 
         {(isDmActive || showPlayerSheet) && showCompendium && (
-          <CompendiumVault
-            isDm={isDmActive}
-            characters={characters}
-            selectedCharacter={selectedCharacter}
-            homebrewRows={homebrewRows}
-            onClose={() => setShowCompendium(false)}
-            onApplyToCharacter={handleApplyCompendiumToCharacter}
-            onSaveHomebrew={handleSaveHomebrew}
-            onDeleteHomebrew={handleDeleteHomebrew}
-          />
+          <Suspense
+            fallback={
+              <OrnateCard className="p-6 text-center text-xs text-amber-200">
+                Loading Compendium...
+              </OrnateCard>
+            }
+          >
+            <CompendiumVault
+              isDm={isDmActive}
+              characters={characters}
+              selectedCharacter={selectedCharacter}
+              homebrewRows={homebrewRows}
+              onClose={() => setShowCompendium(false)}
+              onApplyToCharacter={handleApplyCompendiumToCharacter}
+              onSaveHomebrew={handleSaveHomebrew}
+              onDeleteHomebrew={handleDeleteHomebrew}
+            />
+          </Suspense>
         )}
 
         {loading ? (
@@ -683,6 +696,52 @@ export function App() {
           </div>
         )}
       </main>
+
+      {/* MOBILE ONE-HANDED QUICK DICE BUTTON & DRAWER */}
+      {(isDmActive || showPlayerSheet) && (
+        <>
+          <button
+            type="button"
+            onClick={() => setMobileDiceOpen(true)}
+            className="xl:hidden fixed bottom-5 right-4 z-40 min-h-[48px] px-4 py-2.5 rounded-full bg-gradient-to-r from-amber-600 to-amber-500 text-black font-display font-bold text-xs uppercase tracking-wider shadow-[0_8px_24px_rgba(245,158,11,0.4)] flex items-center gap-2 mb-[env(safe-area-inset-bottom)]"
+          >
+            <Dices className="w-4 h-4" />
+            <span>Dice{rolls[0] ? ` (${rolls[0].total})` : ''}</span>
+          </button>
+
+          {mobileDiceOpen && (
+            <div
+              className="xl:hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+              onClick={() => setMobileDiceOpen(false)}
+            >
+              <div
+                className="w-full max-w-md max-h-[82vh] overflow-y-auto rounded-2xl bg-[#0e1017] border border-amber-400/45 p-3 shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between mb-2 px-1">
+                  <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-200">
+                    Quick Dice Tray
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileDiceOpen(false)}
+                    className="p-1.5 rounded-lg bg-black/60 text-zinc-300"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <DiceTray
+                  rolls={rolls}
+                  mode={rollMode}
+                  onModeChange={setRollMode}
+                  isDm={isDmActive}
+                  onRollExpression={handleRollExpression}
+                />
+              </div>
+            </div>
+          )}
+        </>
+      )}
 
       <footer className="border-t border-amber-500/15 py-3 px-4 text-center text-[11px] text-zinc-500 flex items-center justify-center gap-2">
         <Scroll className="w-3.5 h-3.5 text-amber-400/60" />

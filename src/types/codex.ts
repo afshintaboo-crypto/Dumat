@@ -210,15 +210,118 @@ export interface FeatureEntry {
 
 export type CompanionKind = 'familiar' | 'companion' | 'summon' | 'undead' | 'mount';
 
+export interface CompanionActionEntry {
+  id: string;
+  name: string;
+  text: string;
+  attackCount?: number | null;
+  attackName?: string | null;
+  attackBonus?: number | null;
+  reachFt?: number | null;
+  range?: string | null;
+  damageFormula?: string | null;
+  damageType?: string | null;
+  magical?: boolean;
+  conditionalDamage?: {
+    formula: string;
+    type: string;
+    minimumStraightMovementFt?: number;
+    maximumTargetSize?: string;
+    timing?: string;
+    conditionApplied?: string;
+  } | null;
+  extraDamage?: {
+    formula: string;
+    type: string;
+  } | null;
+  save?: {
+    ability: AbilityKey;
+    dc: number;
+    onFailure?: string;
+    onSuccess?: string;
+  } | null;
+  recharge?: {
+    die: string;
+    success: number[];
+  } | null;
+  rechargeAvailable?: boolean;
+  teleportFt?: number | null;
+  radiusFt?: number | null;
+  advantageCondition?: string | null;
+  targetConstraint?: string | null;
+  automationStatus?: string | null;
+  serenSpecial?: {
+    automaticSuccess?: boolean;
+    insteadOfDamage?: boolean;
+    temporaryHpFormula?: string;
+    condition?: string;
+  } | null;
+}
+
+export interface CompanionControlRules {
+  summonAction: string | null;
+  commandAction: string | null;
+  initiativeRule: string | null;
+  duration: string | null;
+  scaling: string | null;
+  recoveryRule: string | null;
+  notes: string;
+}
+
 export interface CompanionCreature {
   id: string;
   name: string;
+  subtitle?: string;
+  statBlockName?: string;
   kind: CompanionKind;
+  size?: string;
   creatureType: string;
+  alignment?: string;
   ac: number;
+  acLabel?: string;
   hpCurrent: number;
   hpMax: number;
+  hpTemp?: number;
+  hitDice?: string;
+  initiative?: number | null;
+  initiativeScore?: number | null;
+  challengeRating?: string | number | null;
+  proficiencyBonus?: number | null;
+  xp?: number | null;
   speed: string;
+  speeds?: {
+    walk: number;
+    fly: number;
+    climb: number;
+    swim: number;
+    hover: boolean;
+  };
+  abilities?: Record<AbilityKey, { score: number; modifier: number }>;
+  savingThrows?: Partial<Record<AbilityKey, number>>;
+  skills?: Record<string, number>;
+  senses?: {
+    darkvisionFt?: number;
+    blindsightFt?: number;
+    blindsightCondition?: string;
+    passivePerception?: number;
+  };
+  languages?: string[];
+  damageVulnerabilities?: string[];
+  damageResistances?: string[];
+  damageImmunities?: string[];
+  conditionImmunities?: string[];
+  conditions?: string[];
+  traits?: Array<{ id: string; name: string; text: string }>;
+  actions?: CompanionActionEntry[];
+  bonusActions?: CompanionActionEntry[];
+  reactions?: CompanionActionEntry[];
+  controlRules?: CompanionControlRules | null;
+  assets?: {
+    statBlockPath?: string;
+    portraitPath?: string;
+  };
+  sourceReference?: string;
+  importNotes?: string[];
   attackSummary: string;
   notes: string;
   active: boolean;

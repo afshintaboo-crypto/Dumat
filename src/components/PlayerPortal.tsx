@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Clock,
   RefreshCw,
@@ -8,7 +8,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { detectDeviceLabel } from '../lib/supabase';
+import { callCodex, detectDeviceLabel } from '../lib/supabase';
 import { DumatLogo, OrnateCard } from './FantasyArt';
 
 interface PlayerEntryProps {
@@ -18,8 +18,27 @@ interface PlayerEntryProps {
 export function PlayerEntryGate({ onRequestAccess }: PlayerEntryProps) {
   const [playerName, setPlayerName] = useState('');
   const [deviceLabel, setDeviceLabel] = useState(() => detectDeviceLabel());
+  const [roster, setRoster] = useState<Array<{ id: string; display_name: string }>>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    callCodex<{ players: Array<{ id: string; display_name: string }> }>(
+      'player.roster',
+      {},
+      { useDmToken: false, useDeviceToken: false },
+    )
+      .then((res) => {
+        if (active && Array.isArray(res.players)) {
+          setRoster(res.players);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,6 +71,37 @@ export function PlayerEntryGate({ onRequestAccess }: PlayerEntryProps) {
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+          {roster.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-amber-200/90">
+                Authorized Campaign Players ({roster.length})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {roster.map((p) => {
+                  const selected =
+                    playerName.trim().toLowerCase() === p.display_name.toLowerCase();
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        setPlayerName(p.display_name);
+                        setError(null);
+                      }}
+                      className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                        selected
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                          : 'bg-black/45 border-amber-500/20 text-zinc-300 hover:border-amber-400/50'
+                      }`}
+                    >
+                      {p.display_name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <label className="flex flex-col gap-1.5 text-xs font-medium text-amber-200/90">
             Your Player Name
             <div className="relative">
@@ -61,8 +111,8 @@ export function PlayerEntryGate({ onRequestAccess }: PlayerEntryProps) {
                 required
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
-                placeholder="e.g. Alex, Sara, Kian..."
-                className="w-full rounded-lg bg-black/60 border border-amber-500/30 pl-9 pr-3 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+                placeholder="Select above or type your player name..."
+                className="w-full rounded-lg bg-black/60 border border-amber-500/30 pl-9 pr-3 py-2.5 text-base sm:text-sm text-amber-100 focus:outline-none focus:border-amber-400"
               />
             </div>
           </label>
