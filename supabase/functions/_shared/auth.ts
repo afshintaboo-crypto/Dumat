@@ -130,7 +130,10 @@ export async function resolvePlayerDevice(
   };
 }
 
-export async function broadcastSync(scope: 'characters' | 'devices' | 'rolls', id?: string): Promise<void> {
+export async function broadcastSync(
+  scope: 'characters' | 'devices' | 'rolls' | 'homebrew' | 'notifications',
+  id?: string,
+): Promise<void> {
   const url = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !serviceKey) return;

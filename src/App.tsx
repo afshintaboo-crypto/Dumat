@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Bell,
+  BookOpen,
   Crown,
   LogOut,
   Radio,
@@ -7,8 +9,10 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  X,
 } from 'lucide-react';
 import { CharacterSheetView } from './components/CharacterSheetView';
+import { CompendiumVault } from './components/CompendiumVault';
 import { DiceTray } from './components/DiceTray';
 import { DmCommandBar, DmLoginGate } from './components/DmPortal';
 import { CharacterCrest, DumatLogo, OrnateCard } from './components/FantasyArt';
@@ -25,6 +29,12 @@ import type {
   RollMode,
   Ruleset,
 } from './types/codex';
+import type {
+  CompendiumEntry,
+  CompendiumKind,
+  HomebrewEntryRow,
+  PlayerNotificationRow,
+} from './types/compendium';
 
 type ViewMode = 'player' | 'dm-login' | 'dm';
 
@@ -35,6 +45,8 @@ interface PlayerStatusResponse {
   player?: { id: string; displayName: string };
   characters?: CharacterRecord[];
   rolls?: DiceRollRecord[];
+  homebrew?: HomebrewEntryRow[];
+  notifications?: PlayerNotificationRow[];
 }
 
 interface DmDashboardResponse {
@@ -42,6 +54,7 @@ interface DmDashboardResponse {
   devices: PlayerDeviceRecord[];
   characters: CharacterRecord[];
   rolls: DiceRollRecord[];
+  homebrew?: HomebrewEntryRow[];
 }
 
 export function App() {
@@ -61,6 +74,9 @@ export function App() {
   const [rolls, setRolls] = useState<DiceRollRecord[]>([]);
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [rollMode, setRollMode] = useState<RollMode>('normal');
+  const [showCompendium, setShowCompendium] = useState(false);
+  const [homebrewRows, setHomebrewRows] = useState<HomebrewEntryRow[]>([]);
+  const [notifications, setNotifications] = useState<PlayerNotificationRow[]>([]);
 
   const refreshPlayer = useCallback(async () => {
     if (!tokenStore.getDeviceToken()) {
@@ -77,6 +93,8 @@ export function App() {
       const nextChars = data.characters ?? [];
       setCharacters(nextChars);
       setRolls(data.rolls ?? []);
+      setHomebrewRows(data.homebrew ?? []);
+      setNotifications(data.notifications ?? []);
       setSelectedCharacterId((prev) =>
         prev && nextChars.some((c) => c.id === prev) ? prev : (nextChars[0]?.id ?? null),
       );
@@ -98,6 +116,7 @@ export function App() {
       setDmDevices(data.devices);
       setCharacters(data.characters);
       setRolls(data.rolls);
+      setHomebrewRows(data.homebrew ?? []);
       setSelectedCharacterId((prev) =>
         prev && data.characters.some((c) => c.id === prev)
           ? prev
@@ -269,6 +288,72 @@ export function App() {
     URL.revokeObjectURL(url);
   }
 
+  async function handleApplyCompendiumToCharacter(
+    characterId: string,
+    nextSheet: CharacterSheet,
+    summary: string,
+    grantTitle: string,
+    grantMessage: string,
+  ) {
+    if (viewMode === 'dm') {
+      const res = await callCodex<{ character: CharacterRecord }>(
+        'dm.grantToCharacter',
+        { characterId, sheet: nextSheet, summary, grantTitle, grantMessage },
+        { useDmToken: true, useDeviceToken: false },
+      );
+      setCharacters((prev) =>
+        prev.map((c) => (c.id === res.character.id ? res.character : c)),
+      );
+      return;
+    }
+
+    const target = characters.find((c) => c.id === characterId);
+    if (!target) return;
+    await handleSaveCharacter(characterId, {
+      name: nextSheet.identity.name || target.name,
+      ruleset: target.ruleset,
+      sheet: nextSheet,
+      summary,
+    });
+  }
+
+  async function handleSaveHomebrew(payload: {
+    id?: string;
+    kind: CompendiumKind;
+    name: string;
+    source: string;
+    summary: string;
+    isPublicToPlayers: boolean;
+    data: CompendiumEntry;
+  }) {
+    await callCodex(
+      'dm.saveHomebrew',
+      payload,
+      { useDmToken: true, useDeviceToken: false },
+    );
+    await refreshDm();
+  }
+
+  async function handleDeleteHomebrew(id: string) {
+    await callCodex('dm.deleteHomebrew', { id }, { useDmToken: true, useDeviceToken: false });
+    await refreshDm();
+  }
+
+  async function handleMarkNotificationsRead(notificationId?: string) {
+    await callCodex(
+      'notifications.markRead',
+      notificationId ? { notificationId } : {},
+      { useDmToken: false, useDeviceToken: true },
+    );
+    setNotifications((prev) =>
+      prev.map((n) =>
+        !notificationId || n.id === notificationId
+          ? { ...n, read_at: new Date().toISOString() }
+          : n,
+      ),
+    );
+  }
+
   const isDmActive = viewMode === 'dm';
   const showPlayerSheet =
     !isDmActive &&
@@ -304,6 +389,21 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {(isDmActive || showPlayerSheet) && (
+              <button
+                type="button"
+                onClick={() => setShowCompendium((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                  showCompendium
+                    ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                    : 'bg-black/45 border-amber-500/30 text-amber-200 hover:border-amber-400/60'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                {isDmActive ? 'Compendium & Forge' : 'Compendium'}
+              </button>
+            )}
+
             {showPlayerSheet && (
               <button
                 type="button"
@@ -349,6 +449,55 @@ export function App() {
 
       {/* MAIN CONTENT */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 flex flex-col gap-5">
+        {/* LIVE PLAYER NOTIFICATION TOASTS (DM Grants & Blessings) */}
+        {showPlayerSheet &&
+          notifications.filter((n) => !n.read_at).length > 0 && (
+            <div className="flex flex-col gap-2">
+              {notifications
+                .filter((n) => !n.read_at)
+                .slice(0, 3)
+                .map((note) => (
+                  <div
+                    key={note.id}
+                    className="rounded-xl bg-gradient-to-r from-emerald-950/80 via-amber-950/50 to-violet-950/70 border border-amber-400/60 px-4 py-3 flex items-center justify-between gap-3 shadow-lg"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="p-2 rounded-lg bg-amber-400/20 text-amber-300 shrink-0">
+                        <Bell className="w-4 h-4 animate-bounce" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-display text-xs font-bold uppercase tracking-wider text-amber-200">
+                          {note.title}
+                        </div>
+                        <div className="text-xs text-zinc-200 truncate">{note.message}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleMarkNotificationsRead(note.id)}
+                      className="p-1.5 rounded-lg bg-black/40 text-zinc-300 hover:text-white shrink-0"
+                      title="Dismiss notification"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
+
+        {(isDmActive || showPlayerSheet) && showCompendium && (
+          <CompendiumVault
+            isDm={isDmActive}
+            characters={characters}
+            selectedCharacter={selectedCharacter}
+            homebrewRows={homebrewRows}
+            onClose={() => setShowCompendium(false)}
+            onApplyToCharacter={handleApplyCompendiumToCharacter}
+            onSaveHomebrew={handleSaveHomebrew}
+            onDeleteHomebrew={handleDeleteHomebrew}
+          />
+        )}
+
         {loading ? (
           <div className="py-24 flex flex-col items-center justify-center gap-3 text-amber-200/80">
             <DumatLogo className="w-14 h-14 animate-pulse" />
@@ -536,7 +685,7 @@ export function App() {
 
       <footer className="border-t border-amber-500/15 py-3 px-4 text-center text-[11px] text-zinc-500 flex items-center justify-center gap-2">
         <Scroll className="w-3.5 h-3.5 text-amber-400/60" />
-        Dumat Character Codex • Phase 2 Complete Sheet • Modular 2014 / 2024 / Homebrew Engine
+        Dumat Character Codex • Phase 3 Compendium &amp; Homebrew Forge • 2014 / 2024 / Homebrew
       </footer>
     </div>
   );

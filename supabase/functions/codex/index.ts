@@ -202,20 +202,32 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      const [{ data: chars }, { data: rolls }] = await Promise.all([
-        supabase
-          .from('characters')
-          .select('*')
-          .eq('player_id', device.playerId)
-          .eq('archived', false)
-          .order('updated_at', { ascending: false }),
-        supabase
-          .from('dice_rolls')
-          .select('*')
-          .eq('is_secret', false)
-          .order('created_at', { ascending: false })
-          .limit(30),
-      ]);
+      const [{ data: chars }, { data: rolls }, { data: homebrew }, { data: notifications }] =
+        await Promise.all([
+          supabase
+            .from('characters')
+            .select('*')
+            .eq('player_id', device.playerId)
+            .eq('archived', false)
+            .order('updated_at', { ascending: false }),
+          supabase
+            .from('dice_rolls')
+            .select('*')
+            .eq('is_secret', false)
+            .order('created_at', { ascending: false })
+            .limit(30),
+          supabase
+            .from('homebrew_entries')
+            .select('*')
+            .eq('is_public_to_players', true)
+            .order('updated_at', { ascending: false }),
+          supabase
+            .from('player_notifications')
+            .select('*')
+            .eq('player_id', device.playerId)
+            .order('created_at', { ascending: false })
+            .limit(25),
+        ]);
 
       return jsonResponse({
         recognized: true,
@@ -224,6 +236,8 @@ Deno.serve(async (req: Request) => {
         player: { id: device.playerId, displayName: device.displayName },
         characters: (chars ?? []).map((c) => stripDmOnlyFields(c)),
         rolls: rolls ?? [],
+        homebrew: homebrew ?? [],
+        notifications: notifications ?? [],
       });
     }
 
@@ -242,7 +256,7 @@ Deno.serve(async (req: Request) => {
       }
 
       if (action === 'dm.dashboard') {
-        const [{ data: players }, { data: devices }, { data: characters }, { data: rolls }] =
+        const [{ data: players }, { data: devices }, { data: characters }, { data: rolls }, { data: homebrew }] =
           await Promise.all([
             supabase.from('players').select('*').order('display_name', { ascending: true }),
             supabase
@@ -259,6 +273,10 @@ Deno.serve(async (req: Request) => {
               .select('*')
               .order('created_at', { ascending: false })
               .limit(40),
+            supabase
+              .from('homebrew_entries')
+              .select('*')
+              .order('updated_at', { ascending: false }),
           ]);
 
         return jsonResponse({
@@ -266,6 +284,7 @@ Deno.serve(async (req: Request) => {
           devices: devices ?? [],
           characters: characters ?? [],
           rolls: rolls ?? [],
+          homebrew: homebrew ?? [],
         });
       }
 
@@ -471,12 +490,13 @@ Deno.serve(async (req: Request) => {
       }
 
       if (action === 'dm.exportBackup') {
-        const [{ data: players }, { data: characters }, { data: history }, { data: rolls }] =
+        const [{ data: players }, { data: characters }, { data: history }, { data: rolls }, { data: homebrew }] =
           await Promise.all([
             supabase.from('players').select('*'),
             supabase.from('characters').select('*'),
             supabase.from('character_history').select('*').order('created_at', { ascending: false }).limit(500),
             supabase.from('dice_rolls').select('*').order('created_at', { ascending: false }).limit(500),
+            supabase.from('homebrew_entries').select('*'),
           ]);
 
         return jsonResponse({
@@ -486,7 +506,116 @@ Deno.serve(async (req: Request) => {
           characters: characters ?? [],
           characterHistory: history ?? [],
           diceRolls: rolls ?? [],
+          homebrewEntries: homebrew ?? [],
         });
+      }
+
+      if (action === 'dm.saveHomebrew') {
+        const id = typeof body.id === 'string' && body.id ? body.id : null;
+        const kind = typeof body.kind === 'string' ? body.kind : 'item';
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const source = typeof body.source === 'string' && body.source.trim() ? body.source.trim() : 'Dumat Homebrew';
+        const ruleset = typeof body.ruleset === 'string' ? body.ruleset : '2014';
+        const summary = typeof body.summary === 'string' ? body.summary : '';
+        const isPublic = body.isPublicToPlayers !== false;
+        const data = body.data && typeof body.data === 'object' ? body.data : {};
+
+        if (!name) return errorResponse('Homebrew entry requires a name.', 400);
+
+        if (id) {
+          const { data: updated, error: updErr } = await supabase
+            .from('homebrew_entries')
+            .update({ kind, name, source, ruleset, summary, data, is_public_to_players: isPublic })
+            .eq('id', id)
+            .select('*')
+            .single();
+          if (updErr || !updated) return errorResponse('Failed to update homebrew entry.', 500);
+          await broadcastSync('homebrew', updated.id);
+          return jsonResponse({ entry: updated });
+        }
+
+        const { data: created, error: insErr } = await supabase
+          .from('homebrew_entries')
+          .insert({ kind, name, source, ruleset, summary, data, is_public_to_players: isPublic })
+          .select('*')
+          .single();
+        if (insErr || !created) return errorResponse('Failed to create homebrew entry.', 500);
+        await broadcastSync('homebrew', created.id);
+        return jsonResponse({ entry: created });
+      }
+
+      if (action === 'dm.deleteHomebrew') {
+        const id = typeof body.id === 'string' ? body.id : '';
+        if (!id) return errorResponse('Missing homebrew entry id.', 400);
+        const { error: delErr } = await supabase.from('homebrew_entries').delete().eq('id', id);
+        if (delErr) return errorResponse('Failed to delete homebrew entry.', 500);
+        await broadcastSync('homebrew', id);
+        return jsonResponse({ ok: true });
+      }
+
+      if (action === 'dm.grantToCharacter') {
+        const characterId = typeof body.characterId === 'string' ? body.characterId : '';
+        if (!characterId) return errorResponse('Missing characterId', 400);
+
+        const { data: existing, error: fetchErr } = await supabase
+          .from('characters')
+          .select('*')
+          .eq('id', characterId)
+          .eq('archived', false)
+          .single();
+        if (fetchErr || !existing) return errorResponse('Character not found.', 404);
+
+        const nextSheet = body.sheet && typeof body.sheet === 'object' ? body.sheet : existing.sheet;
+        const nextRevision = (existing.revision ?? 1) + 1;
+        const summary =
+          typeof body.summary === 'string' && body.summary.trim()
+            ? body.summary.trim().slice(0, 120)
+            : 'DM granted content';
+
+        const { data: updated, error: updErr } = await supabase
+          .from('characters')
+          .update({ sheet: nextSheet, revision: nextRevision })
+          .eq('id', characterId)
+          .select('*')
+          .single();
+        if (updErr || !updated) return errorResponse('Failed to grant to character.', 500);
+
+        await supabase.from('character_history').insert({
+          character_id: characterId,
+          revision: nextRevision,
+          actor_role: 'dm',
+          actor_name: 'Dungeon Master',
+          summary,
+          snapshot: {
+            name: updated.name,
+            ruleset: updated.ruleset,
+            player_id: updated.player_id,
+            sheet: updated.sheet,
+          },
+        });
+
+        if (updated.player_id) {
+          const grantTitle =
+            typeof body.grantTitle === 'string' && body.grantTitle.trim()
+              ? body.grantTitle.trim()
+              : 'Gift from the Dungeon Master';
+          const grantMessage =
+            typeof body.grantMessage === 'string' && body.grantMessage.trim()
+              ? body.grantMessage.trim()
+              : `${summary} on ${updated.name}`;
+          await supabase.from('player_notifications').insert({
+            player_id: updated.player_id,
+            character_id: updated.id,
+            character_name: updated.name,
+            title: grantTitle,
+            message: grantMessage,
+            kind: 'grant',
+          });
+          await broadcastSync('notifications', updated.player_id);
+        }
+
+        await broadcastSync('characters', updated.id);
+        return jsonResponse({ character: updated });
       }
 
       return errorResponse('Unknown DM action', 400);
@@ -651,6 +780,38 @@ Deno.serve(async (req: Request) => {
       const { data: rolls, error: listErr } = await query;
       if (listErr) return errorResponse('Failed to fetch dice rolls.', 500);
       return jsonResponse({ rolls: rolls ?? [] });
+    }
+
+    if (action === 'homebrew.list') {
+      let query = supabase
+        .from('homebrew_entries')
+        .select('*')
+        .order('updated_at', { ascending: false });
+      if (!dmSession) {
+        query = query.eq('is_public_to_players', true);
+      }
+      const { data: entries, error: hbErr } = await query;
+      if (hbErr) return errorResponse('Failed to load homebrew entries.', 500);
+      return jsonResponse({ homebrew: entries ?? [] });
+    }
+
+    if (action === 'notifications.markRead' && playerDevice) {
+      const id = typeof body.notificationId === 'string' ? body.notificationId : null;
+      const nowIso = new Date().toISOString();
+      if (id) {
+        await supabase
+          .from('player_notifications')
+          .update({ read_at: nowIso })
+          .eq('id', id)
+          .eq('player_id', playerDevice.playerId);
+      } else {
+        await supabase
+          .from('player_notifications')
+          .update({ read_at: nowIso })
+          .eq('player_id', playerDevice.playerId)
+          .is('read_at', null);
+      }
+      return jsonResponse({ ok: true });
     }
 
     return errorResponse(`Unknown action: ${action}`, 400);

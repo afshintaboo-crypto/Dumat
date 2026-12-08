@@ -19,6 +19,11 @@ An interactive dark-fantasy D&D 5e (2014, 2024, and extensive homebrew) characte
 - **Features, Blessings, Curses & Hidden Abilities**: Track class/race traits, feats, divine blessings, patron gifts, primordial powers, curses, and permanent injuries—with server-enforced DM hidden abilities.
 - **Companions, Alternative Forms & Multiclassing**: Track familiars/summons/undead HP, activate/revert transformations (`Wild Shape`, `Primordial Aspect`, etc. applying AC & physical stat overrides live), and manage multiclass allocations & XP/Milestone progression.
 
+### Phase 3 — "Grand Compendium & Homebrew Forge"
+- **2,745+ Interactive Entries**: Combines the Open5e CC-BY/OGL 5e catalog (12 core classes + archetypes, 20 races, 1,122 spells, 68 weapons, 23 armors, 74 feats, 1,388 magic items) with a curated Unofficial & Wiki-Balanced Pack (Artificer, Blood Hunter, Pugilist, Warlord, Psion, Runeblade, Chronomancer, Warden; Aasimar, Goliath, Tabaxi, Warforged, Dhampir, Kitsune, Shadowkin, Half-Dragon, Stoneborn; balanced homebrew spells; exotic melee weapons + **limited firearms** with Misfire/Loading properties).
+- **Cross-System Interactions**: Applying a race updates speed, ASIs, skills, and traits; applying a class sets hit die, saving throws, resources, and spell slots; equipping a weapon creates a linked rollable combat attack; equipping armor updates AC dynamically; and DM grants send **real-time player notifications**.
+- **DM Homebrew Forge**: Create, save, and manage custom classes, races, spells, weapons, limited firearms, armor, items, blessings, and curses directly inside Supabase without touching source code.
+
 ## Running Locally
 ```powershell
 npm.cmd install
