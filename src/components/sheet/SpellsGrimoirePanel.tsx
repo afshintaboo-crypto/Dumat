@@ -40,6 +40,8 @@ export function SpellsGrimoirePanel({
   onRollExpression,
 }: SpellsGrimoirePanelProps) {
   const [filterLevel, setFilterLevel] = useState<'all' | 'prepared' | number>('all');
+  const [filterClass, setFilterClass] = useState<string>('all');
+  const [spellQuery, setSpellQuery] = useState('');
   const [showAddSpell, setShowAddSpell] = useState(false);
   const [spName, setSpName] = useState('');
   const [spLevel, setSpLevel] = useState('1');
@@ -140,10 +142,18 @@ export function SpellsGrimoirePanel({
     }
   }
 
+  const classSources = Array.from(
+    new Set(sheet.spells.map((s) => s.sourceClass).filter((v): v is string => Boolean(v))),
+  );
+
   const visibleSpells = sheet.spells
     .filter((s) => {
-      if (filterLevel === 'prepared') return s.prepared || s.level === 0;
-      if (typeof filterLevel === 'number') return s.level === filterLevel;
+      if (filterLevel === 'prepared' && !(s.prepared || s.alwaysPrepared || s.level === 0)) return false;
+      if (typeof filterLevel === 'number' && s.level !== filterLevel) return false;
+      if (filterClass !== 'all' && s.sourceClass !== filterClass) return false;
+      if (spellQuery.trim() && !s.name.toLowerCase().includes(spellQuery.trim().toLowerCase())) {
+        return false;
+      }
       return true;
     })
     .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name));
@@ -248,6 +258,32 @@ export function SpellsGrimoirePanel({
             </div>
           </div>
         </div>
+
+        {/* Multiclass Spellcasting Sources */}
+        {sc.sources && sc.sources.length > 0 && (
+          <div className="mt-3 pt-3 border-t border-violet-500/15 flex flex-wrap gap-2">
+            {sc.sources.map((src) => (
+              <div
+                key={src.className}
+                className="px-2.5 py-1 rounded-lg bg-black/45 border border-violet-400/25 text-[11px] text-zinc-200 flex items-center gap-2"
+              >
+                <span className="font-semibold text-amber-200">{src.className}</span>
+                {src.ability && <span className="uppercase text-zinc-400">{src.ability}</span>}
+                {src.saveDc !== null && (
+                  <span className="font-mono-num text-violet-200">DC {src.saveDc}</span>
+                )}
+                {src.attackBonus !== null && (
+                  <span className="font-mono-num text-emerald-200">
+                    {formatSigned(src.attackBonus)}
+                  </span>
+                )}
+                {src.preparationLimit && src.preparationLimit !== 'N/A' && (
+                  <span className="text-zinc-400">Prep Limit: {src.preparationLimit}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Spell Slots Grid (Levels 1-9 + Pact Slots) */}
         <div className="mt-4 pt-4 border-t border-violet-500/20 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-10 gap-2">
@@ -420,6 +456,27 @@ export function SpellsGrimoirePanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              type="search"
+              value={spellQuery}
+              onChange={(e) => setSpellQuery(e.target.value)}
+              placeholder="Search spells..."
+              className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200 w-36"
+            />
+            {classSources.length > 1 && (
+              <select
+                value={filterClass}
+                onChange={(e) => setFilterClass(e.target.value)}
+                className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200"
+              >
+                <option value="all">All Classes</option>
+                {classSources.map((cls) => (
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               value={String(filterLevel)}
               onChange={(e) => {
@@ -593,6 +650,16 @@ export function SpellsGrimoirePanel({
                       <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px] font-bold">
                         {spell.level === 0 ? 'Cantrip' : `Lvl ${spell.level}`}
                       </span>
+                      {spell.sourceClass && (
+                        <span className="px-1.5 py-0.5 rounded bg-black/50 border border-zinc-700 text-zinc-300 text-[10px]">
+                          {spell.sourceClass}
+                        </span>
+                      )}
+                      {spell.alwaysPrepared && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[10px]">
+                          Always Prepared
+                        </span>
+                      )}
                       {spell.concentration && (
                         <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
                           C

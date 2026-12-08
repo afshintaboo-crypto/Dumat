@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyDamageOrHealToSummon,
   applyRestToSheet,
   computeActionAttackBonus,
   computeActionDamageFormula,
   computeCharacterSheet,
   createDefaultSheet,
   normalizeSheet,
+  normalizeSummon,
 } from './rulesEngine';
 import { rollD20, rollDiceExpression } from './dice';
 
@@ -136,5 +138,23 @@ describe('Dumat modular rules engine (Phase 1 + Phase 2)', () => {
     expect(expr.rolls).toHaveLength(3);
     expect(expr.total).toBeGreaterThanOrEqual(5);
     expect(expr.total).toBeLessThanOrEqual(20);
+  });
+
+  it('tracks independent summon HP, temporary HP absorption, and normalization', () => {
+    const summon = normalizeSummon({
+      id: 'bront',
+      name: 'Bront',
+      ac: 17,
+      hpMax: 95,
+      hpCurrent: 95,
+      hpTemp: 5,
+    });
+
+    const damaged = applyDamageOrHealToSummon(summon, 'damage', 12);
+    expect(damaged.hpTemp).toBe(0);
+    expect(damaged.hpCurrent).toBe(88);
+
+    const healed = applyDamageOrHealToSummon(damaged, 'heal', 20);
+    expect(healed.hpCurrent).toBe(95);
   });
 });

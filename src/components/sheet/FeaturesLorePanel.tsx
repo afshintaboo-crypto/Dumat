@@ -293,6 +293,67 @@ export function FeaturesLorePanel({
         )}
       </OrnateCard>
 
+      {/* PROFICIENCIES, SENSES & RESISTANCES */}
+      <OrnateCard className="p-4 flex flex-col gap-3">
+        <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
+          <ScrollText className="w-4 h-4 text-emerald-300" />
+          Proficiencies, Languages, Senses &amp; Resistances
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <label className="flex flex-col gap-1 text-zinc-400">
+            Vision / Senses
+            <input
+              type="text"
+              value={sheet.combat.vision ?? ''}
+              onChange={(e) =>
+                onUpdateSheet(
+                  (prev) => ({
+                    ...prev,
+                    combat: { ...prev.combat, vision: e.target.value },
+                  }),
+                  'Updated vision/senses',
+                )
+              }
+              placeholder="e.g. Darkvision 60 ft"
+              className="rounded-lg bg-black/45 border border-amber-500/20 px-3 py-2 text-zinc-100 focus:outline-none focus:border-amber-400"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-zinc-400">
+            Damage Resistances &amp; Immunities
+            <input
+              type="text"
+              value={sheet.combat.resistances ?? ''}
+              onChange={(e) =>
+                onUpdateSheet(
+                  (prev) => ({
+                    ...prev,
+                    combat: { ...prev.combat, resistances: e.target.value },
+                  }),
+                  'Updated resistances',
+                )
+              }
+              placeholder="e.g. Fire"
+              className="rounded-lg bg-black/45 border border-amber-500/20 px-3 py-2 text-zinc-100 focus:outline-none focus:border-amber-400"
+            />
+          </label>
+        </div>
+        <label className="flex flex-col gap-1 text-xs text-zinc-400">
+          Armor, Weapons, Tools &amp; Languages
+          <textarea
+            rows={4}
+            value={sheet.proficienciesText ?? ''}
+            onChange={(e) =>
+              onUpdateSheet(
+                (prev) => ({ ...prev, proficienciesText: e.target.value }),
+                'Updated proficiencies and languages',
+              )
+            }
+            placeholder="Armor Proficiencies, Weapon Proficiencies, Tool Proficiencies, Languages..."
+            className="w-full rounded-lg bg-black/45 border border-amber-500/15 p-3 text-xs font-lore text-zinc-200 focus:outline-none focus:border-amber-400"
+          />
+        </label>
+      </OrnateCard>
+
       {/* BACKSTORY, SESSION JOURNAL & SECRET DM NOTES */}
       <div className={`grid grid-cols-1 ${isDm ? 'lg:grid-cols-3' : 'lg:grid-cols-2'} gap-4`}>
         <OrnateCard className="p-4 flex flex-col gap-2">

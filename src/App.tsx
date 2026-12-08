@@ -549,6 +549,7 @@ export function App() {
                 await refreshDm();
               }}
               onExportBackup={handleExportBackup}
+              onRefreshDm={refreshDm}
               onLogout={handleDmLogout}
             />
 

@@ -25,6 +25,138 @@ function stripDmOnlyFields<T extends Record<string, unknown>>(charRow: T): Omit<
   return rest;
 }
 
+function isValidAssetPath(path: string): boolean {
+  return (
+    path.length > 0 &&
+    path.length <= 200 &&
+    !path.includes('..') &&
+    /^[a-z0-9/_-]+\.(webp|png|jpe?g)$/i.test(path)
+  );
+}
+
+function decodeBase64Bytes(base64: string): Uint8Array {
+  const clean = base64.includes(',') ? base64.split(',')[1] ?? '' : base64;
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+const RETIRED_MELLY_REGEX = /undead\s*servant|ashen\s*bond|dust\s*skeleton/i;
+
+function mergeSheetsPreservingProgress(
+  existing: Record<string, unknown>,
+  imported: Record<string, unknown>,
+  codexId: string,
+): Record<string, unknown> {
+  const existingCombat = (existing.combat ?? {}) as Record<string, unknown>;
+  const importedCombat = (imported.combat ?? {}) as Record<string, unknown>;
+
+  const existingSc = (existing.spellcasting ?? {}) as Record<string, unknown>;
+  const importedSc = (imported.spellcasting ?? {}) as Record<string, unknown>;
+  const existingSlots = (existingSc.slots ?? {}) as Record<string, { used?: number; max?: number }>;
+  const importedSlots = (importedSc.slots ?? {}) as Record<string, { used?: number; max?: number }>;
+  const mergedSlots: Record<string, { used: number; max: number }> = {};
+  for (const [lvl, pool] of Object.entries(importedSlots)) {
+    const max = Math.max(0, Math.trunc(pool?.max ?? 0));
+    const prevUsed = Math.max(0, Math.trunc(existingSlots[lvl]?.used ?? 0));
+    mergedSlots[lvl] = { max, used: Math.min(max, prevUsed) };
+  }
+
+  const existingPact = (existingSc.pactSlots ?? {}) as { used?: number; max?: number };
+  const importedPact = (importedSc.pactSlots ?? {}) as { level?: number; used?: number; max?: number };
+  const pactMax = Math.max(0, Math.trunc(importedPact.max ?? 0));
+
+  const existingResources = Array.isArray(existing.resources) ? existing.resources : [];
+  const importedResources = Array.isArray(imported.resources) ? imported.resources : [];
+  const mergedResources = importedResources.map((r) => {
+    const resObj = r as Record<string, unknown>;
+    const prev = existingResources.find((p) => {
+      const po = p as Record<string, unknown>;
+      return (
+        po.id === resObj.id ||
+        String(po.name ?? '').toLowerCase() === String(resObj.name ?? '').toLowerCase()
+      );
+    }) as Record<string, unknown> | undefined;
+    const maxVal = Math.max(1, Math.trunc(Number(resObj.max ?? 1)));
+    return prev
+      ? { ...resObj, current: Math.min(maxVal, Math.max(0, Math.trunc(Number(prev.current ?? maxVal)))) }
+      : resObj;
+  });
+
+  const existingSummons = Array.isArray(existing.summons) ? existing.summons : [];
+  const importedSummons = Array.isArray(imported.summons) ? imported.summons : [];
+  const mergedSummons = importedSummons.map((s) => {
+    const sumObj = s as Record<string, unknown>;
+    const prev = existingSummons.find(
+      (p) => (p as Record<string, unknown>).id === sumObj.id,
+    ) as Record<string, unknown> | undefined;
+    if (!prev) return sumObj;
+    const prevSummoning = (prev.summoning ?? {}) as Record<string, unknown>;
+    const impSummoning = (sumObj.summoning ?? {}) as Record<string, unknown>;
+    const hpMax = Math.max(1, Math.trunc(Number(sumObj.hpMax ?? 10)));
+    return {
+      ...sumObj,
+      hpCurrent: Math.min(hpMax, Math.max(0, Math.trunc(Number(prev.hpCurrent ?? hpMax)))),
+      hpTemp: Math.max(0, Math.trunc(Number(prev.hpTemp ?? 0))),
+      conditions: Array.isArray(prev.conditions) ? prev.conditions : [],
+      appearance: prev.appearance === 'living' ? 'living' : 'undead',
+      summoning: {
+        ...impSummoning,
+        active: Boolean(prevSummoning.active),
+        initiativeRoll: prevSummoning.initiativeRoll ?? null,
+      },
+    };
+  });
+
+  const importedFeatures = Array.isArray(imported.features) ? imported.features : [];
+  const filteredFeatures =
+    codexId === 'melly'
+      ? importedFeatures.filter((f) => {
+          const fo = f as Record<string, unknown>;
+          return !RETIRED_MELLY_REGEX.test(`${fo.name ?? ''} ${fo.description ?? ''}`);
+        })
+      : importedFeatures;
+
+  const existingNotes = (existing.notes ?? {}) as Record<string, unknown>;
+  const importedNotes = (imported.notes ?? {}) as Record<string, unknown>;
+
+  return {
+    ...imported,
+    combat: {
+      ...importedCombat,
+      hpCurrent: existingCombat.hpCurrent ?? importedCombat.hpCurrent,
+      hpTemp: existingCombat.hpTemp ?? importedCombat.hpTemp,
+      deathSaves: existingCombat.deathSaves ?? importedCombat.deathSaves,
+      inspiration: existingCombat.inspiration ?? importedCombat.inspiration,
+      exhaustion: existingCombat.exhaustion ?? importedCombat.exhaustion,
+    },
+    conditions: Array.isArray(existing.conditions) ? existing.conditions : [],
+    resources: mergedResources,
+    spellcasting: {
+      ...importedSc,
+      concentratingOn: existingSc.concentratingOn ?? '',
+      slots: mergedSlots,
+      pactSlots: {
+        level: importedPact.level ?? 1,
+        max: pactMax,
+        used: Math.min(pactMax, Math.max(0, Math.trunc(existingPact.used ?? 0))),
+      },
+    },
+    currency: existing.currency ?? imported.currency,
+    companions: codexId === 'melly' ? [] : Array.isArray(existing.companions) ? existing.companions : [],
+    features: filteredFeatures,
+    summons: importedSummons.length > 0 ? mergedSummons : existing.summons,
+    summonControlRules: existing.summonControlRules ?? imported.summonControlRules,
+    notes: {
+      backstory: existingNotes.backstory || importedNotes.backstory || '',
+      sessionNotes: existingNotes.sessionNotes || importedNotes.sessionNotes || '',
+    },
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -618,6 +750,173 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ character: updated });
       }
 
+      if (action === 'dm.uploadAsset') {
+        const path = typeof body.path === 'string' ? body.path.trim().replace(/^\/+/, '') : '';
+        const contentType =
+          typeof body.contentType === 'string' && body.contentType.trim()
+            ? body.contentType.trim()
+            : 'image/webp';
+        const base64Data = typeof body.base64Data === 'string' ? body.base64Data : '';
+
+        if (!isValidAssetPath(path) || !base64Data) {
+          return errorResponse('Invalid asset path or empty file data.', 400);
+        }
+
+        const bytes = decodeBase64Bytes(base64Data);
+        const { error: uploadErr } = await supabase.storage
+          .from('codex-assets')
+          .upload(path, bytes, { contentType, upsert: true });
+
+        if (uploadErr) {
+          return errorResponse(`Asset upload failed: ${uploadErr.message}`, 500);
+        }
+
+        return jsonResponse({ ok: true, path });
+      }
+
+      if (action === 'dm.importCodex') {
+        const items = Array.isArray(body.characters) ? body.characters : [];
+        const mode =
+          body.mode === 'create_missing' ||
+          body.mode === 'merge_preserve_progress' ||
+          body.mode === 'overwrite_all'
+            ? body.mode
+            : 'merge_preserve_progress';
+
+        if (items.length === 0) {
+          return errorResponse('No characters provided for import.', 400);
+        }
+
+        const results: Array<{ codexId: string; name: string; status: 'created' | 'updated' | 'skipped'; id: string }> = [];
+
+        for (const rawItem of items) {
+          if (!rawItem || typeof rawItem !== 'object') continue;
+          const item = rawItem as Record<string, unknown>;
+          const codexId = typeof item.codexId === 'string' ? item.codexId.trim() : '';
+          const name = typeof item.name === 'string' ? item.name.trim() : '';
+          const ruleset =
+            item.ruleset === '2014' || item.ruleset === '2024' || item.ruleset === 'homebrew'
+              ? item.ruleset
+              : 'homebrew';
+          const incomingSheet =
+            item.sheet && typeof item.sheet === 'object'
+              ? (item.sheet as Record<string, unknown>)
+              : null;
+          const dmNotes = typeof item.dmNotes === 'string' ? item.dmNotes : '';
+
+          if (!codexId || !name || !incomingSheet) continue;
+
+          // 1. Find existing by stable codex_id first, then fallback by case-insensitive name
+          let { data: existing } = await supabase
+            .from('characters')
+            .select('*')
+            .eq('codex_id', codexId)
+            .maybeSingle();
+
+          if (!existing) {
+            const { data: byName } = await supabase
+              .from('characters')
+              .select('*')
+              .eq('archived', false)
+              .ilike('name', name)
+              .limit(1)
+              .maybeSingle();
+            existing = byName ?? null;
+          }
+
+          if (!existing) {
+            const { data: created, error: createErr } = await supabase
+              .from('characters')
+              .insert({
+                codex_id: codexId,
+                name,
+                ruleset,
+                sheet: incomingSheet,
+                dm_notes: dmNotes,
+                revision: 1,
+                archived: false,
+              })
+              .select('*')
+              .single();
+
+            if (createErr || !created) {
+              return errorResponse(`Failed to create ${name}: ${createErr?.message ?? 'unknown error'}`, 500);
+            }
+
+            await supabase.from('character_history').insert({
+              character_id: created.id,
+              revision: 1,
+              actor_role: 'dm',
+              actor_name: 'Dungeon Master',
+              summary: `Imported ${created.name} from Dumat Codex (${codexId})`,
+              snapshot: {
+                name: created.name,
+                ruleset: created.ruleset,
+                player_id: created.player_id,
+                sheet: created.sheet,
+              },
+            });
+
+            results.push({ codexId, name: created.name, status: 'created', id: created.id });
+            continue;
+          }
+
+          if (mode === 'create_missing') {
+            results.push({ codexId, name: existing.name, status: 'skipped', id: existing.id });
+            continue;
+          }
+
+          const existingSheet = (existing.sheet ?? {}) as Record<string, unknown>;
+          const nextSheet =
+            mode === 'overwrite_all'
+              ? incomingSheet
+              : mergeSheetsPreservingProgress(existingSheet, incomingSheet, codexId);
+          const nextRevision = (existing.revision ?? 1) + 1;
+          const nextDmNotes =
+            existing.dm_notes && mode !== 'overwrite_all'
+              ? existing.dm_notes
+              : dmNotes || existing.dm_notes || '';
+
+          const { data: updated, error: updErr } = await supabase
+            .from('characters')
+            .update({
+              codex_id: codexId,
+              name,
+              ruleset,
+              sheet: nextSheet,
+              dm_notes: nextDmNotes,
+              revision: nextRevision,
+              archived: false,
+            })
+            .eq('id', existing.id)
+            .select('*')
+            .single();
+
+          if (updErr || !updated) {
+            return errorResponse(`Failed to update ${name}: ${updErr?.message ?? 'unknown error'}`, 500);
+          }
+
+          await supabase.from('character_history').insert({
+            character_id: updated.id,
+            revision: nextRevision,
+            actor_role: 'dm',
+            actor_name: 'Dungeon Master',
+            summary: `Idempotent Codex import (${mode}) for ${updated.name}`,
+            snapshot: {
+              name: updated.name,
+              ruleset: updated.ruleset,
+              player_id: updated.player_id,
+              sheet: updated.sheet,
+            },
+          });
+
+          results.push({ codexId, name: updated.name, status: 'updated', id: updated.id });
+        }
+
+        await broadcastSync('characters');
+        return jsonResponse({ results });
+      }
+
       return errorResponse('Unknown DM action', 400);
     }
 
@@ -812,6 +1111,62 @@ Deno.serve(async (req: Request) => {
           .is('read_at', null);
       }
       return jsonResponse({ ok: true });
+    }
+
+    if (action === 'asset.getSignedUrls') {
+      const rawPaths = Array.isArray(body.paths) ? body.paths : [];
+      const requested = rawPaths
+        .map((p) => (typeof p === 'string' ? p.trim().replace(/^\/+/, '') : ''))
+        .filter((p) => isValidAssetPath(p));
+
+      if (requested.length === 0) {
+        return jsonResponse({ urls: {} });
+      }
+
+      let allowedPaths = requested;
+      if (!dmSession && playerDevice) {
+        const { data: playerChars } = await supabase
+          .from('characters')
+          .select('sheet')
+          .eq('player_id', playerDevice.playerId)
+          .eq('archived', false);
+
+        const ownedSet = new Set<string>();
+        for (const row of playerChars ?? []) {
+          const sheetObj = row.sheet as Record<string, unknown> | undefined;
+          const summons = Array.isArray(sheetObj?.summons) ? sheetObj.summons : [];
+          for (const s of summons) {
+            const assets = ((s as Record<string, unknown>)?.assets ?? {}) as Record<string, unknown>;
+            for (const key of ['statBlockPath', 'livingPath', 'undeadPath', 'sheetPath']) {
+              if (typeof assets[key] === 'string') {
+                ownedSet.add(assets[key].trim().replace(/^\/+/, ''));
+              }
+            }
+          }
+        }
+        allowedPaths = requested.filter((p) => ownedSet.has(p));
+      }
+
+      if (allowedPaths.length === 0) {
+        return jsonResponse({ urls: {} });
+      }
+
+      const { data: signedList, error: signErr } = await supabase.storage
+        .from('codex-assets')
+        .createSignedUrls(allowedPaths, 3600);
+
+      if (signErr) {
+        return errorResponse(`Failed to sign asset URLs: ${signErr.message}`, 500);
+      }
+
+      const urls: Record<string, string> = {};
+      for (const entry of signedList ?? []) {
+        if (entry.path && entry.signedUrl) {
+          urls[entry.path] = entry.signedUrl;
+        }
+      }
+
+      return jsonResponse({ urls });
     }
 
     return errorResponse(`Unknown action: ${action}`, 400);

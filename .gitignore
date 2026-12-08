@@ -17,3 +17,9 @@ supabase/.branches/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Private campaign imports & secrets (never publish to GitHub)
+*Dumat_Codex_Complete_Import*
+dumat_character_index.json
+assets/melly/
+*.secret.*

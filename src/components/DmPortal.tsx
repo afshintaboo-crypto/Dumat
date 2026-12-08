@@ -3,6 +3,7 @@ import {
   Check,
   Crown,
   Download,
+  FolderUp,
   KeyRound,
   Lock,
   Plus,
@@ -22,6 +23,7 @@ import type {
   Ruleset,
 } from '../types/codex';
 import { CharacterCrest, OrnateCard } from './FantasyArt';
+import { DmCodexImportCard } from './DmCodexImportCard';
 
 interface DmLoginProps {
   onLogin: (secretKey: string) => Promise<void>;
@@ -126,6 +128,7 @@ interface DmDashboardProps {
   onAssignCharacter: (characterId: string, playerId: string | null) => Promise<void>;
   onDeleteCharacter: (characterId: string) => Promise<void>;
   onExportBackup: () => Promise<void>;
+  onRefreshDm: () => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
@@ -140,12 +143,14 @@ export function DmCommandBar({
   onAssignCharacter,
   onDeleteCharacter,
   onExportBackup,
+  onRefreshDm,
   onLogout,
 }: DmDashboardProps) {
   const [newName, setNewName] = useState('');
   const [newRuleset, setNewRuleset] = useState<Ruleset>('2014');
   const [newPlayerId, setNewPlayerId] = useState('');
   const [creating, setCreating] = useState(false);
+  const [showImporter, setShowImporter] = useState(false);
 
   const pendingDevices = devices.filter((d) => d.status === 'pending');
   const activeDevices = devices.filter((d) => d.status === 'approved');
@@ -184,7 +189,19 @@ export function DmCommandBar({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowImporter((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                showImporter
+                  ? 'bg-violet-600/35 border-violet-400 text-violet-100'
+                  : 'bg-violet-600/20 hover:bg-violet-600/35 border-violet-400/40 text-violet-200'
+              }`}
+            >
+              <FolderUp className="w-3.5 h-3.5" />
+              Import Codex
+            </button>
             <button
               type="button"
               onClick={onExportBackup}
@@ -401,6 +418,13 @@ export function DmCommandBar({
             </div>
           </div>
         </div>
+
+        {showImporter && (
+          <DmCodexImportCard
+            onImportComplete={onRefreshDm}
+            onClose={() => setShowImporter(false)}
+          />
+        )}
       </OrnateCard>
 
       {/* Suppress unused icon */}

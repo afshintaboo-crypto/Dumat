@@ -63,6 +63,8 @@ import { CompanionsFormsPanel } from './sheet/CompanionsFormsPanel';
 import { FeaturesLorePanel } from './sheet/FeaturesLorePanel';
 import { InventoryWealthPanel } from './sheet/InventoryWealthPanel';
 import { SpellsGrimoirePanel } from './sheet/SpellsGrimoirePanel';
+import { SummonsPanel } from './sheet/SummonsPanel';
+import { callCodex } from '../lib/supabase';
 
 interface CharacterSheetViewProps {
   character: CharacterRecord;
@@ -83,7 +85,7 @@ interface CharacterSheetViewProps {
   onRestoreHistory?: (characterId: string, historyId: string) => Promise<void>;
 }
 
-type SheetTab = 'core' | 'combat' | 'spells' | 'inventory' | 'features' | 'companions';
+type SheetTab = 'core' | 'combat' | 'spells' | 'inventory' | 'features' | 'companions' | 'summons';
 
 const PROFICIENCY_ORDER: ProficiencyTier[] = ['none', 'half', 'proficient', 'expertise'];
 
@@ -139,6 +141,7 @@ export function CharacterSheetView({
   const [showHistory, setShowHistory] = useState(false);
   const [historyItems, setHistoryItems] = useState<HistoryRecord[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
 
   // Homebrew modifier builder form
   const [modSource, setModSource] = useState('');
@@ -163,6 +166,42 @@ export function CharacterSheetView({
       setSaveState('synced');
     }
   }, [character]);
+
+  const summonAssetPathsKey = useMemo(() => {
+    const paths = new Set<string>();
+    for (const s of sheet.summons ?? []) {
+      if (s.assets?.livingPath) paths.add(s.assets.livingPath);
+      if (s.assets?.undeadPath) paths.add(s.assets.undeadPath);
+      if (s.assets?.statBlockPath) paths.add(s.assets.statBlockPath);
+      if (s.assets?.sheetPath) paths.add(s.assets.sheetPath);
+    }
+    return Array.from(paths).sort().join('|');
+  }, [sheet.summons]);
+
+  useEffect(() => {
+    if (!summonAssetPathsKey) return;
+    const paths = summonAssetPathsKey.split('|').filter(Boolean);
+    if (paths.length === 0) return;
+
+    let cancelled = false;
+    callCodex<{ urls: Record<string, string> }>(
+      'asset.getSignedUrls',
+      { paths },
+      { useDmToken: isDm, useDeviceToken: !isDm },
+    )
+      .then((res) => {
+        if (!cancelled && res?.urls) {
+          setSignedUrls((prev) => ({ ...prev, ...res.urls }));
+        }
+      })
+      .catch(() => {
+        // Signed URLs may be unavailable before storage migration/upload
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [summonAssetPathsKey, isDm]);
 
   const computed = useMemo(() => computeCharacterSheet(sheet, ruleset), [sheet, ruleset]);
 
@@ -308,6 +347,19 @@ export function CharacterSheetView({
     s.name.toLowerCase().includes(skillFilter.trim().toLowerCase()),
   );
 
+  const showSummonsTab =
+    (sheet.summons?.length ?? 0) > 0 ||
+    Boolean(sheet.summonControlRules) ||
+    character.codex_id === 'melly' ||
+    sheet.identity.codexId === 'melly' ||
+    sheet.identity.name.trim().toLowerCase() === 'melly';
+
+  useEffect(() => {
+    if (activeTab === 'summons' && !showSummonsTab) {
+      setActiveTab('core');
+    }
+  }, [activeTab, showSummonsTab]);
+
   const tabs: Array<{ id: SheetTab; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'core', label: 'Core & Skills', icon: <Shield className="w-3.5 h-3.5" /> },
     {
@@ -340,6 +392,16 @@ export function CharacterSheetView({
       icon: <Dog className="w-3.5 h-3.5" />,
       badge: sheet.companions.length + sheet.forms.length || undefined,
     },
+    ...(showSummonsTab
+      ? [
+          {
+            id: 'summons' as const,
+            label: 'Summons',
+            icon: <Skull className="w-3.5 h-3.5 text-violet-300" />,
+            badge: (sheet.summons ?? []).length || undefined,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -676,6 +738,24 @@ export function CharacterSheetView({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
+              Alignment
+              <input
+                type="text"
+                value={sheet.identity.alignment}
+                onChange={(e) =>
+                  scheduleUpdate(
+                    (prev) => ({
+                      ...prev,
+                      identity: { ...prev.identity, alignment: e.target.value },
+                    }),
+                    'Updated alignment',
+                  )
+                }
+                className="rounded-lg bg-black/50 border border-amber-500/25 px-3 py-2 text-sm text-zinc-100 focus:outline-none focus:border-amber-400"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs text-zinc-400">
               Portrait Image URL (optional)
               <input
                 type="url"
@@ -812,6 +892,11 @@ export function CharacterSheetView({
             <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-amber-200/90">
               <Zap className="w-4 h-4 text-emerald-300" /> Initiative
             </span>
+            {sheet.combat.initiativeAdvantage && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
+                Adv
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -824,7 +909,9 @@ export function CharacterSheetView({
             </span>
             <Dices className="w-4 h-4 text-zinc-500 group-hover:text-amber-300 transition" />
           </button>
-          <p className="text-[11px] text-zinc-400 truncate mt-1">Click to roll d20</p>
+          <p className="text-[11px] text-zinc-400 truncate mt-1">
+            {sheet.combat.initiativeAdvantage ? 'Advantage • Click to roll' : 'Click to roll d20'}
+          </p>
         </OrnateCard>
 
         <OrnateCard className="p-3.5 flex flex-col justify-between codex-panel-hover">
@@ -836,7 +923,16 @@ export function CharacterSheetView({
           <div className="mt-2 font-mono-num text-3xl font-bold text-amber-100">
             {computed.speed.total} <span className="text-sm font-sans text-zinc-400">ft</span>
           </div>
-          <p className="text-[11px] text-zinc-400 truncate mt-1">Walking speed</p>
+          <p className="text-[11px] text-zinc-400 truncate mt-1">
+            {[
+              `Walk ${computed.speed.total}`,
+              sheet.combat.speedFly ? `Fly ${sheet.combat.speedFly}` : '',
+              sheet.combat.speedClimb ? `Climb ${sheet.combat.speedClimb}` : '',
+              sheet.combat.speedSwim ? `Swim ${sheet.combat.speedSwim}` : '',
+            ]
+              .filter(Boolean)
+              .join(' • ')}
+          </p>
         </OrnateCard>
 
         <OrnateCard className="p-3.5 flex flex-col justify-between codex-panel-hover">
@@ -1219,6 +1315,66 @@ export function CharacterSheetView({
                   )
                 }
                 className="rounded-lg bg-black/50 border border-violet-400/35 px-2.5 py-1.5 font-mono-num text-sm text-violet-100"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs text-zinc-400">
+              Fly Speed (ft)
+              <input
+                type="number"
+                min={0}
+                value={sheet.combat.speedFly ?? 0}
+                onChange={(e) =>
+                  scheduleUpdate(
+                    (prev) => ({
+                      ...prev,
+                      combat: {
+                        ...prev.combat,
+                        speedFly: Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                      },
+                    }),
+                    'Updated fly speed',
+                  )
+                }
+                className="rounded-lg bg-black/50 border border-amber-500/25 px-2.5 py-1.5 font-mono-num text-sm text-amber-100"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs text-zinc-400">
+              Vision / Senses
+              <input
+                type="text"
+                placeholder="e.g. Darkvision 60 ft"
+                value={sheet.combat.vision ?? ''}
+                onChange={(e) =>
+                  scheduleUpdate(
+                    (prev) => ({
+                      ...prev,
+                      combat: { ...prev.combat, vision: e.target.value },
+                    }),
+                    'Updated vision/senses',
+                  )
+                }
+                className="rounded-lg bg-black/50 border border-amber-500/25 px-2.5 py-1.5 text-sm text-zinc-100"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1 text-xs text-zinc-400">
+              Damage Resistances
+              <input
+                type="text"
+                placeholder="e.g. Fire"
+                value={sheet.combat.resistances ?? ''}
+                onChange={(e) =>
+                  scheduleUpdate(
+                    (prev) => ({
+                      ...prev,
+                      combat: { ...prev.combat, resistances: e.target.value },
+                    }),
+                    'Updated damage resistances',
+                  )
+                }
+                className="rounded-lg bg-black/50 border border-amber-500/25 px-2.5 py-1.5 text-sm text-zinc-100"
               />
             </label>
 
@@ -1868,6 +2024,18 @@ export function CharacterSheetView({
           sheet={sheet}
           computed={computed}
           onUpdateSheet={scheduleUpdate}
+        />
+      )}
+
+      {/* TAB 7: MELLY'S SUMMONS */}
+      {activeTab === 'summons' && showSummonsTab && (
+        <SummonsPanel
+          sheet={sheet}
+          isDm={isDm}
+          signedUrls={signedUrls}
+          onUpdateSheet={scheduleUpdate}
+          onRollD20={onRollD20}
+          onRollExpression={onRollExpression}
         />
       )}
 

@@ -12,6 +12,8 @@ import type {
   Ruleset,
   SkillId,
   SpellcastingState,
+  SummonControlRules,
+  SummonCreature,
 } from '../types/codex';
 
 export const ABILITY_DEFINITIONS: Array<{
@@ -106,6 +108,116 @@ export function proficiencyMultiplier(tier: ProficiencyTier): number {
   }
 }
 
+export function createDefaultSummonControlRules(): SummonControlRules {
+  return {
+    summonAction: 'bonus_action',
+    commandAction: 'bonus_action',
+    simultaneousLimit: null,
+    duration: null,
+    cost: null,
+    initiativeRule: null,
+    dismissalAction: null,
+    notes: '',
+  };
+}
+
+export function normalizeSummon(raw: Partial<SummonCreature>): SummonCreature {
+  const defaultAbilities: SummonCreature['abilities'] = {
+    str: { score: 10, modifier: 0 },
+    dex: { score: 10, modifier: 0 },
+    con: { score: 10, modifier: 0 },
+    int: { score: 10, modifier: 0 },
+    wis: { score: 10, modifier: 0 },
+    cha: { score: 10, modifier: 0 },
+  };
+  const abilities = { ...defaultAbilities };
+  for (const key of ['str', 'dex', 'con', 'int', 'wis', 'cha'] as AbilityKey[]) {
+    const entry = raw.abilities?.[key];
+    if (entry && typeof entry.score === 'number') {
+      abilities[key] = {
+        score: entry.score,
+        modifier:
+          typeof entry.modifier === 'number' ? entry.modifier : abilityModifier(entry.score),
+      };
+    }
+  }
+
+  const hpMax = Math.max(1, Math.trunc(raw.hpMax ?? 10));
+  const hpCurrent = Math.max(0, Math.min(hpMax, Math.trunc(raw.hpCurrent ?? hpMax)));
+
+  return {
+    id: raw.id || crypto.randomUUID(),
+    name: raw.name || 'Unnamed Summon',
+    size: raw.size || 'Medium',
+    creatureType: raw.creatureType || 'Undead',
+    alignment: raw.alignment || 'Neutral',
+    ac: Math.max(1, Math.trunc(raw.ac ?? 10)),
+    acLabel: raw.acLabel || String(raw.ac ?? 10),
+    hpCurrent,
+    hpMax,
+    hpTemp: Math.max(0, Math.trunc(raw.hpTemp ?? 0)),
+    hitDice: raw.hitDice || '1d8',
+    speeds: {
+      walk: raw.speeds?.walk ?? 30,
+      fly: raw.speeds?.fly ?? 0,
+      climb: raw.speeds?.climb ?? 0,
+      swim: raw.speeds?.swim ?? 0,
+      hover: Boolean(raw.speeds?.hover),
+    },
+    abilities,
+    savingThrows: raw.savingThrows ?? {},
+    skills: raw.skills ?? {},
+    damageVulnerabilities: Array.isArray(raw.damageVulnerabilities)
+      ? raw.damageVulnerabilities
+      : [],
+    damageResistances: Array.isArray(raw.damageResistances) ? raw.damageResistances : [],
+    damageImmunities: Array.isArray(raw.damageImmunities) ? raw.damageImmunities : [],
+    conditionImmunities: Array.isArray(raw.conditionImmunities) ? raw.conditionImmunities : [],
+    conditions: Array.isArray(raw.conditions) ? raw.conditions : [],
+    senses: raw.senses ?? {},
+    languages: Array.isArray(raw.languages) ? raw.languages : [],
+    challengeRating: raw.challengeRating ?? null,
+    proficiencyBonus: raw.proficiencyBonus ?? null,
+    traits: Array.isArray(raw.traits) ? raw.traits : [],
+    actions: Array.isArray(raw.actions) ? raw.actions : [],
+    bonusActions: Array.isArray(raw.bonusActions) ? raw.bonusActions : [],
+    reactions: Array.isArray(raw.reactions) ? raw.reactions : [],
+    summoning: {
+      summonAction: raw.summoning?.summonAction ?? 'bonus_action',
+      commandAction: raw.summoning?.commandAction ?? 'bonus_action',
+      duration: raw.summoning?.duration ?? null,
+      cost: raw.summoning?.cost ?? null,
+      dismissalAction: raw.summoning?.dismissalAction ?? null,
+      initiativeRule: raw.summoning?.initiativeRule ?? null,
+      initiativeRoll: raw.summoning?.initiativeRoll ?? null,
+      active: Boolean(raw.summoning?.active),
+    },
+    appearance: raw.appearance === 'living' ? 'living' : 'undead',
+    assets: raw.assets ?? {},
+    importNotes: Array.isArray(raw.importNotes) ? raw.importNotes : [],
+  };
+}
+
+export function applyDamageOrHealToSummon(
+  summon: SummonCreature,
+  kind: 'damage' | 'heal',
+  amount: number,
+): SummonCreature {
+  const cleanAmount = Math.max(0, Math.trunc(amount));
+  if (cleanAmount <= 0) return summon;
+
+  let hpCurrent = summon.hpCurrent;
+  let hpTemp = summon.hpTemp;
+  if (kind === 'damage') {
+    const absorbed = Math.min(hpTemp, cleanAmount);
+    hpTemp -= absorbed;
+    hpCurrent = Math.max(0, hpCurrent - (cleanAmount - absorbed));
+  } else {
+    hpCurrent = Math.min(summon.hpMax, hpCurrent + cleanAmount);
+  }
+  return { ...summon, hpCurrent, hpTemp };
+}
+
 export function createEmptySpellcasting(): SpellcastingState {
   const slots: SpellcastingState['slots'] = {};
   for (let lvl = 1; lvl <= 9; lvl++) {
@@ -172,7 +284,11 @@ export function createDefaultSheet(name: string, ruleset: Ruleset = '2014'): Cha
       acBonus: 0,
       initiativeBonus: 0,
       initiativeOverride: null,
+      initiativeAdvantage: false,
       speedWalk: 30,
+      speedFly: 0,
+      speedClimb: 0,
+      speedSwim: 0,
       speedOverride: null,
       proficiencyOverride: null,
       hpCurrent: 10,
@@ -181,10 +297,15 @@ export function createDefaultSheet(name: string, ruleset: Ruleset = '2014'): Cha
       hpMaxOverride: null,
       hpTemp: 0,
       hitDice: '1d8',
+      vision: '',
+      resistances: '',
+      equippedArmor: '',
+      attackActionText: '',
       deathSaves: { successes: 0, failures: 0 },
       inspiration: false,
       exhaustion: 0,
     },
+    proficienciesText: '',
     modifiers: [],
     conditions: [],
     resources: [],
@@ -196,6 +317,8 @@ export function createDefaultSheet(name: string, ruleset: Ruleset = '2014'): Cha
     attunementMaxOverride: null,
     features: [],
     companions: [],
+    summons: [],
+    summonControlRules: null,
     forms: [],
     activeFormId: null,
     notes: {
@@ -250,6 +373,7 @@ export function normalizeSheet(
       },
       exhaustion: Math.max(0, Math.min(6, Math.trunc(raw.combat?.exhaustion ?? 0))),
     },
+    proficienciesText: typeof raw.proficienciesText === 'string' ? raw.proficienciesText : '',
     modifiers: Array.isArray(raw.modifiers) ? raw.modifiers : [],
     conditions: Array.isArray(raw.conditions) ? raw.conditions : [],
     resources: Array.isArray(raw.resources) ? raw.resources : [],
@@ -262,6 +386,7 @@ export function normalizeSheet(
         ...defaultSpells.pactSlots,
         ...(rawSpellcasting.pactSlots ?? {}),
       },
+      sources: Array.isArray(rawSpellcasting.sources) ? rawSpellcasting.sources : undefined,
     },
     spells: Array.isArray(raw.spells) ? raw.spells : [],
     inventory: Array.isArray(raw.inventory) ? raw.inventory : [],
@@ -269,6 +394,10 @@ export function normalizeSheet(
     attunementMaxOverride: raw.attunementMaxOverride ?? null,
     features: Array.isArray(raw.features) ? raw.features : [],
     companions: Array.isArray(raw.companions) ? raw.companions : [],
+    summons: Array.isArray(raw.summons) ? raw.summons.map((s) => normalizeSummon(s)) : [],
+    summonControlRules: raw.summonControlRules
+      ? { ...createDefaultSummonControlRules(), ...raw.summonControlRules }
+      : null,
     forms: Array.isArray(raw.forms) ? raw.forms : [],
     activeFormId: raw.activeFormId ?? null,
     notes: { ...base.notes, ...(raw.notes ?? {}) },

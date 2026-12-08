@@ -120,11 +120,21 @@ export interface SpellEntry {
   concentration: boolean;
   ritual: boolean;
   prepared: boolean;
+  alwaysPrepared?: boolean;
+  sourceClass?: string;
   attackType: 'none' | 'melee' | 'ranged' | 'save';
   saveAbility?: AbilityKey;
   damageOrEffect: string;
   description: string;
   isHomebrew?: boolean;
+}
+
+export interface SpellcastingSourceSummary {
+  className: string;
+  ability: AbilityKey | null;
+  attackBonus: number | null;
+  saveDc: number | null;
+  preparationLimit: string | null;
 }
 
 export interface SpellcastingState {
@@ -141,6 +151,7 @@ export interface SpellcastingState {
     used: number;
     max: number;
   };
+  sources?: SpellcastingSourceSummary[];
 }
 
 export type ItemCategory = 'weapon' | 'armor' | 'gear' | 'consumable' | 'magic' | 'treasure';
@@ -229,8 +240,105 @@ export interface AlternativeForm {
   notes: string;
 }
 
+export interface SummonTraitEntry {
+  id: string;
+  name: string;
+  text: string;
+  recharge?: string | null;
+  rechargeAvailable?: boolean;
+  transcriptionConfidence?: 'low' | 'normal';
+}
+
+export interface SummonActionEntry {
+  id: string;
+  name: string;
+  text: string;
+  attackBonus?: number | null;
+  damageFormula?: string | null;
+  damageType?: string | null;
+  range?: string | null;
+  saveDc?: number | null;
+  saveAbility?: AbilityKey | null;
+  recharge?: string | null;
+  rechargeAvailable?: boolean;
+  transcriptionConfidence?: 'low' | 'normal';
+}
+
+export interface SummonAssetRefs {
+  statBlockPath?: string;
+  livingPath?: string;
+  undeadPath?: string;
+  sheetPath?: string;
+}
+
+export interface SummonControlRules {
+  summonAction: string;
+  commandAction: string;
+  simultaneousLimit: number | null;
+  duration: string | null;
+  cost: string | null;
+  initiativeRule: string | null;
+  dismissalAction: string | null;
+  notes: string;
+}
+
+export interface SummonCreature {
+  id: string;
+  name: string;
+  size: string;
+  creatureType: string;
+  alignment: string;
+  ac: number;
+  acLabel: string;
+  hpCurrent: number;
+  hpMax: number;
+  hpTemp: number;
+  hitDice: string;
+  speeds: {
+    walk: number;
+    fly: number;
+    climb: number;
+    swim: number;
+    hover: boolean;
+  };
+  abilities: Record<AbilityKey, { score: number; modifier: number }>;
+  savingThrows: Partial<Record<AbilityKey, number>>;
+  skills: Record<string, number>;
+  damageVulnerabilities: string[];
+  damageResistances: string[];
+  damageImmunities: string[];
+  conditionImmunities: string[];
+  conditions: string[];
+  senses: {
+    darkvisionFt?: number;
+    passivePerception?: number;
+    extra?: string;
+  };
+  languages: string[];
+  challengeRating: string | null;
+  proficiencyBonus: number | null;
+  traits: SummonTraitEntry[];
+  actions: SummonActionEntry[];
+  bonusActions: SummonActionEntry[];
+  reactions: SummonActionEntry[];
+  summoning: {
+    summonAction: string;
+    commandAction: string;
+    duration: string | null;
+    cost: string | null;
+    dismissalAction: string | null;
+    initiativeRule: string | null;
+    initiativeRoll: number | null;
+    active: boolean;
+  };
+  appearance: 'undead' | 'living';
+  assets: SummonAssetRefs;
+  importNotes: string[];
+}
+
 export interface CharacterSheet {
   identity: {
+    codexId?: string;
     name: string;
     race: string;
     classSummary: string;
@@ -252,7 +360,11 @@ export interface CharacterSheet {
     acBonus: number;
     initiativeBonus: number;
     initiativeOverride: number | null;
+    initiativeAdvantage?: boolean;
     speedWalk: number;
+    speedFly?: number;
+    speedClimb?: number;
+    speedSwim?: number;
     speedOverride: number | null;
     proficiencyOverride: number | null;
     hpCurrent: number;
@@ -261,6 +373,10 @@ export interface CharacterSheet {
     hpMaxOverride: number | null;
     hpTemp: number;
     hitDice: string;
+    vision?: string;
+    resistances?: string;
+    equippedArmor?: string;
+    attackActionText?: string;
     deathSaves: {
       successes: number;
       failures: number;
@@ -268,6 +384,7 @@ export interface CharacterSheet {
     inspiration: boolean;
     exhaustion: number;
   };
+  proficienciesText?: string;
   modifiers: RuleModifier[];
   conditions: string[];
   resources: ResourceCounter[];
@@ -279,6 +396,8 @@ export interface CharacterSheet {
   attunementMaxOverride: number | null;
   features: FeatureEntry[];
   companions: CompanionCreature[];
+  summons?: SummonCreature[];
+  summonControlRules?: SummonControlRules | null;
   forms: AlternativeForm[];
   activeFormId: string | null;
   notes: {
@@ -292,6 +411,7 @@ export interface CharacterSheet {
 
 export interface CharacterRecord {
   id: string;
+  codex_id?: string | null;
   player_id: string | null;
   name: string;
   ruleset: Ruleset;
