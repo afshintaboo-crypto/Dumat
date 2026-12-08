@@ -1,0 +1,543 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Crown,
+  LogOut,
+  Radio,
+  Scroll,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import { CharacterSheetView } from './components/CharacterSheetView';
+import { DiceTray } from './components/DiceTray';
+import { DmCommandBar, DmLoginGate } from './components/DmPortal';
+import { CharacterCrest, DumatLogo, OrnateCard } from './components/FantasyArt';
+import { PlayerEntryGate, PlayerPendingCard } from './components/PlayerPortal';
+import { rollD20, rollDiceExpression } from './engine/dice';
+import { callCodex, subscribeToCodexSync, tokenStore } from './lib/supabase';
+import type {
+  CharacterRecord,
+  CharacterSheet,
+  DiceRollRecord,
+  HistoryRecord,
+  PlayerDeviceRecord,
+  PlayerRecord,
+  RollMode,
+  Ruleset,
+} from './types/codex';
+
+type ViewMode = 'player' | 'dm-login' | 'dm';
+
+interface PlayerStatusResponse {
+  recognized: boolean;
+  status?: 'pending' | 'approved' | 'revoked';
+  verificationCode?: string;
+  player?: { id: string; displayName: string };
+  characters?: CharacterRecord[];
+  rolls?: DiceRollRecord[];
+}
+
+interface DmDashboardResponse {
+  players: PlayerRecord[];
+  devices: PlayerDeviceRecord[];
+  characters: CharacterRecord[];
+  rolls: DiceRollRecord[];
+}
+
+export function App() {
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    tokenStore.getDmToken() ? 'dm' : 'player',
+  );
+  const [loading, setLoading] = useState(true);
+  const [liveConnected, setLiveConnected] = useState(false);
+
+  // Player state
+  const [playerStatus, setPlayerStatus] = useState<PlayerStatusResponse>({ recognized: false });
+
+  // DM state
+  const [dmPlayers, setDmPlayers] = useState<PlayerRecord[]>([]);
+  const [dmDevices, setDmDevices] = useState<PlayerDeviceRecord[]>([]);
+  const [characters, setCharacters] = useState<CharacterRecord[]>([]);
+  const [rolls, setRolls] = useState<DiceRollRecord[]>([]);
+  const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
+  const [rollMode, setRollMode] = useState<RollMode>('normal');
+
+  const refreshPlayer = useCallback(async () => {
+    if (!tokenStore.getDeviceToken()) {
+      setPlayerStatus({ recognized: false });
+      return;
+    }
+    const data = await callCodex<PlayerStatusResponse>(
+      'player.status',
+      {},
+      { useDmToken: false, useDeviceToken: true },
+    );
+    setPlayerStatus(data);
+    if (data.status === 'approved') {
+      const nextChars = data.characters ?? [];
+      setCharacters(nextChars);
+      setRolls(data.rolls ?? []);
+      setSelectedCharacterId((prev) =>
+        prev && nextChars.some((c) => c.id === prev) ? prev : (nextChars[0]?.id ?? null),
+      );
+    }
+  }, []);
+
+  const refreshDm = useCallback(async () => {
+    if (!tokenStore.getDmToken()) {
+      setViewMode('player');
+      return;
+    }
+    try {
+      const data = await callCodex<DmDashboardResponse>(
+        'dm.dashboard',
+        {},
+        { useDmToken: true, useDeviceToken: false },
+      );
+      setDmPlayers(data.players);
+      setDmDevices(data.devices);
+      setCharacters(data.characters);
+      setRolls(data.rolls);
+      setSelectedCharacterId((prev) =>
+        prev && data.characters.some((c) => c.id === prev)
+          ? prev
+          : (data.characters[0]?.id ?? null),
+      );
+    } catch {
+      tokenStore.setDmToken(null);
+      setViewMode('dm-login');
+    }
+  }, []);
+
+  const refreshActiveView = useCallback(async () => {
+    if (viewMode === 'dm') {
+      await refreshDm();
+    } else if (viewMode === 'player') {
+      await refreshPlayer();
+    }
+  }, [viewMode, refreshDm, refreshPlayer]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        await refreshActiveView();
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [refreshActiveView]);
+
+  // Realtime sync across all connected devices
+  useEffect(() => {
+    setLiveConnected(true);
+    const unsubscribe = subscribeToCodexSync(() => {
+      void refreshActiveView();
+    });
+    return () => {
+      setLiveConnected(false);
+      unsubscribe();
+    };
+  }, [refreshActiveView]);
+
+  const selectedCharacter = characters.find((c) => c.id === selectedCharacterId) ?? null;
+
+  async function handleDmLogin(secretKey: string) {
+    const res = await callCodex<{ dmToken: string }>(
+      'dm.login',
+      { secretKey, label: 'DM Web Console' },
+      { useDmToken: false, useDeviceToken: false },
+    );
+    tokenStore.setDmToken(res.dmToken);
+    setViewMode('dm');
+    await refreshDm();
+  }
+
+  async function handleDmLogout() {
+    await callCodex('dm.logout', {}, { useDmToken: true, useDeviceToken: false }).catch(() => {});
+    tokenStore.setDmToken(null);
+    setViewMode('player');
+    await refreshPlayer();
+  }
+
+  async function handleRequestAccess(playerName: string, deviceLabel: string) {
+    const res = await callCodex<{
+      deviceToken: string;
+      status: 'pending' | 'approved' | 'revoked';
+      verificationCode: string;
+      player: { id: string; displayName: string };
+    }>(
+      'player.requestAccess',
+      { playerName, deviceLabel },
+      { useDmToken: false, useDeviceToken: false },
+    );
+    tokenStore.setDeviceToken(res.deviceToken);
+    await refreshPlayer();
+  }
+
+  async function handleSaveCharacter(
+    characterId: string,
+    payload: {
+      name: string;
+      ruleset: Ruleset;
+      sheet: CharacterSheet;
+      dmNotes?: string;
+      summary: string;
+    },
+  ) {
+    const res = await callCodex<{ character: CharacterRecord }>(
+      'character.update',
+      {
+        characterId,
+        name: payload.name,
+        ruleset: payload.ruleset,
+        sheet: payload.sheet,
+        dmNotes: payload.dmNotes,
+        summary: payload.summary,
+      },
+      {
+        useDmToken: viewMode === 'dm',
+        useDeviceToken: viewMode !== 'dm',
+      },
+    );
+    setCharacters((prev) =>
+      prev.map((c) => (c.id === res.character.id ? res.character : c)),
+    );
+  }
+
+  async function handleRollD20(label: string, modifier: number) {
+    const outcome = rollD20(modifier, rollMode);
+    const res = await callCodex<{ roll: DiceRollRecord }>(
+      'dice.roll',
+      {
+        characterId: selectedCharacter?.id ?? null,
+        characterName:
+          selectedCharacter?.name ??
+          (viewMode === 'dm' ? 'Dungeon Master' : playerStatus.player?.displayName ?? 'Hero'),
+        label,
+        expression: outcome.expression,
+        mode: outcome.mode,
+        rolls: outcome.rolls,
+        modifier: outcome.modifier,
+        total: outcome.total,
+        isSecret: false,
+      },
+      {
+        useDmToken: viewMode === 'dm',
+        useDeviceToken: viewMode !== 'dm',
+      },
+    );
+    setRolls((prev) => [res.roll, ...prev].slice(0, 40));
+  }
+
+  async function handleRollExpression(expression: string, label: string, isSecret: boolean) {
+    const outcome = rollDiceExpression(expression, rollMode);
+    const res = await callCodex<{ roll: DiceRollRecord }>(
+      'dice.roll',
+      {
+        characterId: selectedCharacter?.id ?? null,
+        characterName:
+          selectedCharacter?.name ??
+          (viewMode === 'dm' ? 'Dungeon Master' : playerStatus.player?.displayName ?? 'Hero'),
+        label,
+        expression: outcome.expression,
+        mode: outcome.mode,
+        rolls: outcome.rolls,
+        modifier: outcome.modifier,
+        total: outcome.total,
+        isSecret,
+      },
+      {
+        useDmToken: viewMode === 'dm',
+        useDeviceToken: viewMode !== 'dm',
+      },
+    );
+    setRolls((prev) => [res.roll, ...prev].slice(0, 40));
+  }
+
+  async function handleExportBackup() {
+    const backup = await callCodex('dm.exportBackup', {}, { useDmToken: true, useDeviceToken: false });
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dumat-codex-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const isDmActive = viewMode === 'dm';
+  const showPlayerSheet =
+    !isDmActive &&
+    viewMode === 'player' &&
+    playerStatus.recognized &&
+    playerStatus.status === 'approved';
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* TOP NAVIGATION BAR */}
+      <header className="sticky top-0 z-30 backdrop-blur-md bg-[#09090d]/85 border-b border-amber-500/20">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <DumatLogo className="w-10 h-10 shrink-0" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider text-amber-100 truncate">
+                  Dumat Character Codex
+                </h1>
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+                  <Radio className={`w-3 h-3 ${liveConnected ? 'animate-pulse' : ''}`} />
+                  Live Sync
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-400 truncate">
+                {isDmActive
+                  ? 'Dungeon Master Sanctum • Full Campaign Control'
+                  : showPlayerSheet
+                    ? `Adventurer: ${playerStatus.player?.displayName}`
+                    : 'Dark Fantasy 5e & Homebrew Grimoire'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {showPlayerSheet && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Disconnect this device from your current player profile?')) {
+                    tokenStore.setDeviceToken(null);
+                    setPlayerStatus({ recognized: false });
+                    setCharacters([]);
+                  }
+                }}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/45 border border-zinc-800 text-xs text-zinc-400 hover:text-zinc-200 transition"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Switch Player
+              </button>
+            )}
+
+            {isDmActive ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('player');
+                  void refreshPlayer();
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-semibold transition"
+              >
+                <Users className="w-3.5 h-3.5" />
+                Player View
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setViewMode(tokenStore.getDmToken() ? 'dm' : 'dm-login')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 text-violet-100 text-xs font-semibold transition"
+              >
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+                DM Mode
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* MAIN CONTENT */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 flex flex-col gap-5">
+        {loading ? (
+          <div className="py-24 flex flex-col items-center justify-center gap-3 text-amber-200/80">
+            <DumatLogo className="w-14 h-14 animate-pulse" />
+            <p className="font-display text-sm tracking-widest uppercase">
+              Awakening the Codex...
+            </p>
+          </div>
+        ) : viewMode === 'dm-login' ? (
+          <DmLoginGate onLogin={handleDmLogin} onCancel={() => setViewMode('player')} />
+        ) : isDmActive ? (
+          <>
+            <DmCommandBar
+              players={dmPlayers}
+              devices={dmDevices}
+              characters={characters}
+              selectedCharacterId={selectedCharacterId}
+              onSelectCharacter={setSelectedCharacterId}
+              onApproveDevice={async (deviceId, status) => {
+                await callCodex(
+                  'dm.approveDevice',
+                  { deviceId, status },
+                  { useDmToken: true, useDeviceToken: false },
+                );
+                await refreshDm();
+              }}
+              onCreateCharacter={async (payload) => {
+                const res = await callCodex<{ character: CharacterRecord }>(
+                  'dm.createCharacter',
+                  payload,
+                  { useDmToken: true, useDeviceToken: false },
+                );
+                await refreshDm();
+                setSelectedCharacterId(res.character.id);
+              }}
+              onAssignCharacter={async (characterId, playerId) => {
+                await callCodex(
+                  'dm.assignCharacter',
+                  { characterId, playerId },
+                  { useDmToken: true, useDeviceToken: false },
+                );
+                await refreshDm();
+              }}
+              onDeleteCharacter={async (characterId) => {
+                await callCodex(
+                  'dm.deleteCharacter',
+                  { characterId },
+                  { useDmToken: true, useDeviceToken: false },
+                );
+                await refreshDm();
+              }}
+              onExportBackup={handleExportBackup}
+              onLogout={handleDmLogout}
+            />
+
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              <div className="xl:col-span-9">
+                {selectedCharacter ? (
+                  <CharacterSheetView
+                    character={selectedCharacter}
+                    isDm={true}
+                    onSave={handleSaveCharacter}
+                    onRollD20={handleRollD20}
+                    onLoadHistory={async (characterId) => {
+                      const res = await callCodex<{ history: HistoryRecord[] }>(
+                        'dm.getHistory',
+                        { characterId },
+                        { useDmToken: true, useDeviceToken: false },
+                      );
+                      return res.history;
+                    }}
+                    onRestoreHistory={async (characterId, historyId) => {
+                      const res = await callCodex<{ character: CharacterRecord }>(
+                        'dm.restoreHistory',
+                        { characterId, historyId },
+                        { useDmToken: true, useDeviceToken: false },
+                      );
+                      setCharacters((prev) =>
+                        prev.map((c) => (c.id === res.character.id ? res.character : c)),
+                      );
+                    }}
+                  />
+                ) : (
+                  <OrnateCard className="p-10 text-center flex flex-col items-center gap-3">
+                    <Sparkles className="w-8 h-8 text-amber-300" />
+                    <h3 className="font-display text-lg text-amber-100">
+                      Forge Your First Character Above
+                    </h3>
+                    <p className="text-sm text-zinc-400 max-w-md">
+                      Use the Party Codex bar above to create a hero, pick 2014 / 2024 / Homebrew
+                      rules, and assign them to any player.
+                    </p>
+                  </OrnateCard>
+                )}
+              </div>
+
+              <div className="xl:col-span-3 xl:sticky xl:top-20">
+                <DiceTray
+                  rolls={rolls}
+                  mode={rollMode}
+                  onModeChange={setRollMode}
+                  isDm={true}
+                  onRollExpression={handleRollExpression}
+                />
+              </div>
+            </div>
+          </>
+        ) : !playerStatus.recognized ? (
+          <PlayerEntryGate onRequestAccess={handleRequestAccess} />
+        ) : playerStatus.status !== 'approved' ? (
+          <PlayerPendingCard
+            playerName={playerStatus.player?.displayName ?? 'Adventurer'}
+            verificationCode={playerStatus.verificationCode ?? '---'}
+            status={playerStatus.status === 'revoked' ? 'revoked' : 'pending'}
+            onRefresh={refreshPlayer}
+            onResetDevice={() => {
+              tokenStore.setDeviceToken(null);
+              setPlayerStatus({ recognized: false });
+            }}
+          />
+        ) : (
+          <div className="flex flex-col gap-4">
+            {/* Character Switcher if player owns multiple characters */}
+            {characters.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {characters.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedCharacterId(c.id)}
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${
+                      c.id === selectedCharacterId
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-100'
+                        : 'bg-black/45 border-amber-500/15 text-zinc-300 hover:border-amber-400/50'
+                    }`}
+                  >
+                    <CharacterCrest crest={c.sheet.identity.crest ?? 'd20'} className="w-4 h-4" />
+                    {c.name}
+                    <span className="text-zinc-400 font-mono-num">
+                      Lvl {c.sheet.identity.level}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              <div className="xl:col-span-9">
+                {selectedCharacter ? (
+                  <CharacterSheetView
+                    character={selectedCharacter}
+                    isDm={false}
+                    onSave={handleSaveCharacter}
+                    onRollD20={handleRollD20}
+                  />
+                ) : (
+                  <OrnateCard className="p-10 text-center flex flex-col items-center gap-3" glow="emerald">
+                    <ShieldCheck className="w-9 h-9 text-emerald-300" />
+                    <h3 className="font-display text-xl text-amber-100">
+                      Device Approved, {playerStatus.player?.displayName}!
+                    </h3>
+                    <p className="font-lore text-base text-zinc-300 max-w-md">
+                      Your device is verified and remembered. Your Dungeon Master has not assigned
+                      a character sheet to you yet—as soon as they do, it will appear here
+                      automatically.
+                    </p>
+                  </OrnateCard>
+                )}
+              </div>
+
+              <div className="xl:col-span-3 xl:sticky xl:top-20">
+                <DiceTray
+                  rolls={rolls}
+                  mode={rollMode}
+                  onModeChange={setRollMode}
+                  isDm={false}
+                  onRollExpression={handleRollExpression}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      <footer className="border-t border-amber-500/15 py-3 px-4 text-center text-[11px] text-zinc-500 flex items-center justify-center gap-2">
+        <Scroll className="w-3.5 h-3.5 text-amber-400/60" />
+        Dumat Character Codex • Phase 1 Living Sheet • Modular 2014 / 2024 / Homebrew Engine
+      </footer>
+    </div>
+  );
+}
+
+export default App;

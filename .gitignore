@@ -1,0 +1,19 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.*.local
+
+# Supabase local temp state
+supabase/.temp/
+supabase/.branches/
+
+# Logs & OS files
+npm-debug.log*
+.DS_Store
+Thumbs.db

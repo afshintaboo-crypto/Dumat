@@ -1,0 +1,412 @@
+import React, { useState } from 'react';
+import {
+  Check,
+  Crown,
+  Download,
+  KeyRound,
+  Lock,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
+import type {
+  CharacterRecord,
+  PlayerDeviceRecord,
+  PlayerRecord,
+  Ruleset,
+} from '../types/codex';
+import { CharacterCrest, OrnateCard } from './FantasyArt';
+
+interface DmLoginProps {
+  onLogin: (secretKey: string) => Promise<void>;
+  onCancel: () => void;
+}
+
+export function DmLoginGate({ onLogin, onCancel }: DmLoginProps) {
+  const [secretKey, setSecretKey] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!secretKey) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await onLogin(secretKey);
+      setSecretKey('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="max-w-md mx-auto py-8">
+      <OrnateCard className="p-6 flex flex-col gap-4" glow="violet">
+        <div className="flex items-center gap-3">
+          <div className="p-3 rounded-xl bg-violet-500/20 border border-violet-400/40 text-violet-200">
+            <Crown className="w-6 h-6 text-amber-300" />
+          </div>
+          <div>
+            <h2 className="font-display text-xl font-bold text-amber-100">
+              Dungeon Master Sanctum
+            </h2>
+            <p className="text-xs text-zinc-400">
+              Verified privately against your Supabase server secret
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5 text-xs text-zinc-300">
+            Private DM Secret Key
+            <div className="relative">
+              <KeyRound className="w-4 h-4 text-amber-300/70 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="password"
+                autoFocus
+                value={secretKey}
+                onChange={(e) => setSecretKey(e.target.value)}
+                placeholder="Enter your private DM_SECRET_KEY..."
+                className="w-full rounded-lg bg-black/60 border border-violet-400/35 pl-9 pr-3 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+              />
+            </div>
+          </label>
+
+          {error && (
+            <div className="rounded-lg bg-rose-950/50 border border-rose-500/45 px-3 py-2 text-xs text-rose-200 flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              {error}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-3.5 py-2 rounded-lg text-xs text-zinc-400 hover:text-zinc-200"
+            >
+              Back to Player View
+            </button>
+            <button
+              type="submit"
+              disabled={submitting || !secretKey}
+              className="px-4 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-black font-bold text-xs flex items-center gap-1.5 transition disabled:opacity-50"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              {submitting ? 'Verifying...' : 'Unlock DM Mode'}
+            </button>
+          </div>
+        </form>
+      </OrnateCard>
+    </div>
+  );
+}
+
+interface DmDashboardProps {
+  players: PlayerRecord[];
+  devices: PlayerDeviceRecord[];
+  characters: CharacterRecord[];
+  selectedCharacterId: string | null;
+  onSelectCharacter: (id: string) => void;
+  onApproveDevice: (deviceId: string, status: 'approved' | 'revoked') => Promise<void>;
+  onCreateCharacter: (payload: {
+    name: string;
+    ruleset: Ruleset;
+    playerId: string | null;
+  }) => Promise<void>;
+  onAssignCharacter: (characterId: string, playerId: string | null) => Promise<void>;
+  onDeleteCharacter: (characterId: string) => Promise<void>;
+  onExportBackup: () => Promise<void>;
+  onLogout: () => Promise<void>;
+}
+
+export function DmCommandBar({
+  players,
+  devices,
+  characters,
+  selectedCharacterId,
+  onSelectCharacter,
+  onApproveDevice,
+  onCreateCharacter,
+  onAssignCharacter,
+  onDeleteCharacter,
+  onExportBackup,
+  onLogout,
+}: DmDashboardProps) {
+  const [newName, setNewName] = useState('');
+  const [newRuleset, setNewRuleset] = useState<Ruleset>('2014');
+  const [newPlayerId, setNewPlayerId] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const pendingDevices = devices.filter((d) => d.status === 'pending');
+  const activeDevices = devices.filter((d) => d.status === 'approved');
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    setCreating(true);
+    try {
+      await onCreateCharacter({
+        name: newName.trim(),
+        ruleset: newRuleset,
+        playerId: newPlayerId || null,
+      });
+      setNewName('');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <OrnateCard className="p-4 sm:p-5" glow="violet">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-violet-500/20 border border-violet-400/40 text-amber-300">
+              <Crown className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-amber-100">
+                Dungeon Master Command Center
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Approve player devices, forge characters, assign sheets &amp; export campaign backups
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onExportBackup}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-400/40 text-emerald-200 text-xs font-semibold transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Backup JSON
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/50 hover:bg-rose-950/50 border border-zinc-700 hover:border-rose-500/50 text-zinc-300 hover:text-rose-200 text-xs font-semibold transition"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Lock DM Mode
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Device Approvals */}
+          <div className="lg:col-span-5 rounded-xl bg-black/40 border border-amber-500/15 p-3.5 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-display font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
+                <Smartphone className="w-4 h-4 text-emerald-300" />
+                Player Device Approvals
+              </h3>
+              {pendingDevices.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-200 border border-amber-400/45 text-[10px] font-bold animate-pulse">
+                  {pendingDevices.length} Pending
+                </span>
+              )}
+            </div>
+
+            {pendingDevices.length === 0 && activeDevices.length === 0 && (
+              <p className="text-xs text-zinc-500 py-2">
+                No player devices yet. When a player enters their name, they will appear here for
+                one-click approval.
+              </p>
+            )}
+
+            <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
+              {pendingDevices.map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-400/40 px-2.5 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold text-amber-100 truncate">
+                      {d.players?.display_name || 'Player'} •{' '}
+                      <span className="font-mono-num text-emerald-300">{d.verification_code}</span>
+                    </div>
+                    <div className="text-[11px] text-zinc-400 truncate">{d.device_label}</div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onApproveDevice(d.id, 'approved')}
+                      className="p-1.5 rounded bg-emerald-600/35 hover:bg-emerald-600/60 text-emerald-200 border border-emerald-400/50 transition"
+                      title="Approve device"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onApproveDevice(d.id, 'revoked')}
+                      className="p-1.5 rounded bg-rose-600/25 hover:bg-rose-600/50 text-rose-200 border border-rose-500/40 transition"
+                      title="Deny / Revoke"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              {activeDevices.map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center justify-between gap-2 rounded-lg bg-black/40 border border-emerald-500/20 px-2.5 py-1.5 text-xs"
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="font-medium text-zinc-200 truncate block">
+                        {d.players?.display_name || 'Player'} ({d.device_label})
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onApproveDevice(d.id, 'revoked')}
+                    className="text-[11px] text-zinc-400 hover:text-rose-300 shrink-0"
+                  >
+                    Revoke
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Character Roster & Create */}
+          <div className="lg:col-span-7 rounded-xl bg-black/40 border border-amber-500/15 p-3.5 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-display font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-amber-300" />
+                Party Codex ({characters.length})
+              </h3>
+            </div>
+
+            <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="New character name..."
+                className="sm:col-span-5 rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-amber-100 focus:outline-none focus:border-amber-400"
+              />
+              <select
+                value={newRuleset}
+                onChange={(e) => setNewRuleset(e.target.value as Ruleset)}
+                className="sm:col-span-3 rounded-lg bg-black/75 border border-amber-500/25 px-2 py-1.5 text-xs text-zinc-100"
+              >
+                <option value="2014">2014 5e</option>
+                <option value="2024">2024 5e</option>
+                <option value="homebrew">Homebrew</option>
+              </select>
+              <select
+                value={newPlayerId}
+                onChange={(e) => setNewPlayerId(e.target.value)}
+                className="sm:col-span-2 rounded-lg bg-black/75 border border-amber-500/25 px-2 py-1.5 text-xs text-zinc-100"
+              >
+                <option value="">Unassigned</option>
+                {players.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.display_name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={creating || !newName.trim()}
+                className="sm:col-span-2 rounded-lg bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-black font-bold text-xs py-1.5 px-2 flex items-center justify-center gap-1 transition disabled:opacity-50"
+              >
+                <Plus className="w-3.5 h-3.5" /> Create
+              </button>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+              {characters.map((char) => {
+                const isSelected = char.id === selectedCharacterId;
+                return (
+                  <div
+                    key={char.id}
+                    className={`rounded-lg p-2.5 border transition flex flex-col gap-2 ${
+                      isSelected
+                        ? 'bg-amber-500/15 border-amber-400/70'
+                        : 'bg-black/45 border-amber-500/15 hover:border-amber-400/40'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectCharacter(char.id)}
+                        className="flex items-center gap-2 min-w-0 text-left"
+                      >
+                        <span className="p-1.5 rounded-lg bg-black/50 border border-amber-500/25 text-amber-300 shrink-0">
+                          <CharacterCrest
+                            crest={char.sheet.identity.crest ?? 'd20'}
+                            className="w-4 h-4"
+                          />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-xs text-amber-100 truncate">
+                            {char.name}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 truncate">
+                            Lvl {char.sheet.identity.level} {char.sheet.identity.classSummary}
+                          </div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Archive ${char.name}?`)) {
+                            void onDeleteCharacter(char.id);
+                          }
+                        }}
+                        className="text-zinc-500 hover:text-rose-400 p-1 shrink-0"
+                        title="Archive character"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <select
+                        value={char.player_id ?? ''}
+                        onChange={(e) => onAssignCharacter(char.id, e.target.value || null)}
+                        className="flex-1 min-w-0 rounded bg-black/60 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200"
+                      >
+                        <option value="">Unassigned (DM only)</option>
+                        {players.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            Player: {p.display_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </OrnateCard>
+
+      {/* Suppress unused icon */}
+      <span className="hidden">
+        <UserPlus />
+      </span>
+    </div>
+  );
+}

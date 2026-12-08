@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#171923" />
+      <stop offset="100%" stop-color="#09090d" />
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f5dc8b" />
+      <stop offset="50%" stop-color="#d4af37" />
+      <stop offset="100%" stop-color="#8b6914" />
+    </linearGradient>
+    <linearGradient id="arcane" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a78bfa" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="26" fill="url(#bg)" />
+  <rect x="6" y="6" width="116" height="116" rx="21" fill="none" stroke="url(#gold)" stroke-width="2.5" stroke-opacity="0.7" />
+  <polygon points="64,16 106,40 106,88 64,112 22,88 22,40" fill="#11131c" stroke="url(#gold)" stroke-width="3.5" />
+  <polygon points="64,28 94,46 94,82 64,100 34,82 34,46" fill="none" stroke="url(#gold)" stroke-width="1.5" stroke-opacity="0.55" />
+  <line x1="64" y1="16" x2="64" y2="28" stroke="url(#gold)" stroke-width="2" />
+  <line x1="64" y1="100" x2="64" y2="112" stroke="url(#gold)" stroke-width="2" />
+  <line x1="22" y1="40" x2="34" y2="46" stroke="url(#gold)" stroke-width="2" />
+  <line x1="106" y1="40" x2="94" y2="46" stroke="url(#gold)" stroke-width="2" />
+  <line x1="22" y1="88" x2="34" y2="82" stroke="url(#gold)" stroke-width="2" />
+  <line x1="106" y1="88" x2="94" y2="82" stroke="url(#gold)" stroke-width="2" />
+  <polygon points="64,40 82,64 64,88 46,64" fill="url(#arcane)" fill-opacity="0.22" stroke="url(#gold)" stroke-width="2.2" />
+  <circle cx="64" cy="64" r="6" fill="url(#gold)" />
+</svg>
