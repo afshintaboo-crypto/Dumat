@@ -1,0 +1,372 @@
+import React, { useState } from 'react';
+import {
+  Award,
+  Crown,
+  Edit3,
+  Eye,
+  EyeOff,
+  Flame,
+  Lock,
+  Plus,
+  ScrollText,
+  Skull,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import type { CharacterSheet, FeatureEntry, FeatureKind } from '../../types/codex';
+import { OrnateCard } from '../FantasyArt';
+
+interface FeaturesLorePanelProps {
+  sheet: CharacterSheet;
+  isDm: boolean;
+  dmNotes: string;
+  onUpdateDmNotes: (next: string) => void;
+  onUpdateSheet: (
+    updater: (prev: CharacterSheet) => CharacterSheet,
+    summary: string,
+    immediate?: boolean,
+  ) => void;
+}
+
+const FEATURE_KINDS: Array<{
+  kind: FeatureKind;
+  label: string;
+  badgeStyle: string;
+}> = [
+  { kind: 'class', label: 'Class Feature', badgeStyle: 'bg-amber-500/20 text-amber-200 border-amber-400/35' },
+  { kind: 'race', label: 'Race / Species', badgeStyle: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35' },
+  { kind: 'feat', label: 'Feat', badgeStyle: 'bg-amber-500/20 text-amber-100 border-amber-300/40' },
+  { kind: 'blessing', label: 'Divine Blessing', badgeStyle: 'bg-yellow-500/25 text-yellow-200 border-yellow-300/50' },
+  { kind: 'patron', label: 'Patron Ability', badgeStyle: 'bg-violet-500/25 text-violet-200 border-violet-400/45' },
+  { kind: 'primordial', label: 'Primordial Power', badgeStyle: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40' },
+  { kind: 'curse', label: 'Curse', badgeStyle: 'bg-rose-600/25 text-rose-200 border-rose-500/45' },
+  { kind: 'injury', label: 'Permanent Injury', badgeStyle: 'bg-orange-600/25 text-orange-200 border-orange-400/45' },
+  { kind: 'hidden', label: 'Hidden Ability', badgeStyle: 'bg-zinc-800 text-violet-200 border-violet-400/45' },
+];
+
+export function FeaturesLorePanel({
+  sheet,
+  isDm,
+  dmNotes,
+  onUpdateDmNotes,
+  onUpdateSheet,
+}: FeaturesLorePanelProps) {
+  const [filterKind, setFilterKind] = useState<'all' | FeatureKind>('all');
+  const [showAdd, setShowAdd] = useState(false);
+  const [fName, setFName] = useState('');
+  const [fKind, setFKind] = useState<FeatureKind>('class');
+  const [fSource, setFSource] = useState('');
+  const [fDesc, setFDesc] = useState('');
+  const [fHidden, setFHidden] = useState(false);
+
+  function handleAddFeature(e: React.FormEvent) {
+    e.preventDefault();
+    if (!fName.trim()) return;
+    const entry: FeatureEntry = {
+      id: crypto.randomUUID(),
+      name: fName.trim(),
+      kind: fKind,
+      source: fSource.trim() || 'Campaign',
+      description: fDesc.trim(),
+      hiddenFromPlayer: isDm && (fHidden || fKind === 'hidden'),
+    };
+    onUpdateSheet(
+      (prev) => ({ ...prev, features: [...prev.features, entry] }),
+      `Added ${fKind}: ${entry.name}`,
+      true,
+    );
+    setFName('');
+    setFSource('');
+    setFDesc('');
+    setFHidden(false);
+    setShowAdd(false);
+  }
+
+  const visibleFeatures = sheet.features.filter(
+    (f) => filterKind === 'all' || f.kind === filterKind,
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* FEATURES, BLESSINGS, CURSES & HIDDEN ABILITIES */}
+      <OrnateCard className="p-4" glow="gold">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
+              <Award className="w-4 h-4 text-amber-300" />
+              Traits, Feats, Blessings, Curses &amp; Powers ({sheet.features.length})
+            </h3>
+            <p className="text-[11px] text-zinc-400">
+              Track class features, feats, divine blessings, patron gifts, injuries, and hidden DM
+              powers.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <select
+              value={filterKind}
+              onChange={(e) => setFilterKind(e.target.value as 'all' | FeatureKind)}
+              className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200"
+            >
+              <option value="all">All Types</option>
+              {FEATURE_KINDS.map((k) => (
+                <option key={k.kind} value={k.kind}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setShowAdd((v) => !v)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-semibold transition"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Feature
+            </button>
+          </div>
+        </div>
+
+        {showAdd && (
+          <form
+            onSubmit={handleAddFeature}
+            className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mb-4 p-3.5 rounded-xl bg-black/50 border border-amber-500/25"
+          >
+            <input
+              type="text"
+              value={fName}
+              onChange={(e) => setFName(e.target.value)}
+              placeholder="Feature / Blessing / Curse name..."
+              className="sm:col-span-5 rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-amber-100"
+            />
+            <select
+              value={fKind}
+              onChange={(e) => setFKind(e.target.value as FeatureKind)}
+              className="sm:col-span-4 rounded-lg bg-black/75 border border-amber-500/25 px-2 py-1.5 text-xs text-zinc-100"
+            >
+              {FEATURE_KINDS.filter((k) => isDm || k.kind !== 'hidden').map((k) => (
+                <option key={k.kind} value={k.kind}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={fSource}
+              onChange={(e) => setFSource(e.target.value)}
+              placeholder="Source (e.g. Dumat, Level 3)"
+              className="sm:col-span-3 rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
+            />
+            <textarea
+              rows={2}
+              value={fDesc}
+              onChange={(e) => setFDesc(e.target.value)}
+              placeholder="Rules, triggers, narrative flavor, or mechanical effects..."
+              className="sm:col-span-12 rounded-lg bg-black/60 border border-amber-500/25 p-2.5 text-xs text-zinc-200"
+            />
+            <div className="sm:col-span-12 flex items-center justify-between">
+              {isDm ? (
+                <label className="flex items-center gap-1.5 text-xs text-violet-200">
+                  <input
+                    type="checkbox"
+                    checked={fHidden || fKind === 'hidden'}
+                    onChange={(e) => setFHidden(e.target.checked)}
+                  />
+                  Hide from player until DM reveals
+                </label>
+              ) : (
+                <span />
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAdd(false)}
+                  className="text-xs text-zinc-400 px-2"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 text-black text-xs font-bold"
+                >
+                  Save Feature
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {visibleFeatures.length === 0 ? (
+          <p className="text-center py-6 text-xs text-zinc-500">
+            No traits or powers listed yet. Add class features, feats, blessings, curses, or
+            hidden lore powers above.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {visibleFeatures.map((feat) => {
+              const meta = FEATURE_KINDS.find((k) => k.kind === feat.kind) ?? FEATURE_KINDS[0];
+              return (
+                <div
+                  key={feat.id}
+                  className={`rounded-xl p-3 border flex flex-col gap-1.5 ${
+                    feat.hiddenFromPlayer
+                      ? 'bg-violet-950/25 border-violet-400/40'
+                      : 'bg-black/40 border-amber-500/15'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-sm text-amber-100">{feat.name}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${meta.badgeStyle}`}
+                        >
+                          {meta.label}
+                        </span>
+                        {feat.hiddenFromPlayer && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 text-[10px] border border-violet-400/40">
+                            <EyeOff className="w-2.5 h-2.5" /> DM Hidden
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">{feat.source}</div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isDm && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateSheet(
+                              (prev) => ({
+                                ...prev,
+                                features: prev.features.map((f) =>
+                                  f.id === feat.id
+                                    ? { ...f, hiddenFromPlayer: !f.hiddenFromPlayer }
+                                    : f,
+                                ),
+                              }),
+                              `${feat.hiddenFromPlayer ? 'Revealed' : 'Hid'} feature ${feat.name}`,
+                              true,
+                            )
+                          }
+                          className="p-1.5 rounded bg-black/45 border border-violet-400/30 text-violet-200 hover:bg-violet-500/20"
+                          title={
+                            feat.hiddenFromPlayer
+                              ? 'Reveal this ability to the player'
+                              : 'Hide this ability from the player'
+                          }
+                        >
+                          {feat.hiddenFromPlayer ? (
+                            <Eye className="w-3.5 h-3.5" />
+                          ) : (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSheet(
+                            (prev) => ({
+                              ...prev,
+                              features: prev.features.filter((f) => f.id !== feat.id),
+                            }),
+                            `Removed feature ${feat.name}`,
+                            true,
+                          )
+                        }
+                        className="p-1.5 text-zinc-500 hover:text-rose-400"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {feat.description && (
+                    <p className="text-xs font-lore text-zinc-300 leading-relaxed">
+                      {feat.description}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </OrnateCard>
+
+      {/* BACKSTORY, SESSION JOURNAL & SECRET DM NOTES */}
+      <div className={`grid grid-cols-1 ${isDm ? 'lg:grid-cols-3' : 'lg:grid-cols-2'} gap-4`}>
+        <OrnateCard className="p-4 flex flex-col gap-2">
+          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
+            <ScrollText className="w-4 h-4 text-amber-300" />
+            Backstory &amp; Lore
+          </h3>
+          <textarea
+            rows={6}
+            value={sheet.notes.backstory}
+            onChange={(e) =>
+              onUpdateSheet(
+                (prev) => ({
+                  ...prev,
+                  notes: { ...prev.notes, backstory: e.target.value },
+                }),
+                'Updated backstory',
+              )
+            }
+            placeholder="Origins, oaths, allies, and legends..."
+            className="w-full rounded-lg bg-black/45 border border-amber-500/15 p-3 text-sm font-lore text-zinc-200 focus:outline-none focus:border-amber-400"
+          />
+        </OrnateCard>
+
+        <OrnateCard className="p-4 flex flex-col gap-2">
+          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
+            <Edit3 className="w-4 h-4 text-emerald-300" />
+            Session Journal &amp; Notes
+          </h3>
+          <textarea
+            rows={6}
+            value={sheet.notes.sessionNotes}
+            onChange={(e) =>
+              onUpdateSheet(
+                (prev) => ({
+                  ...prev,
+                  notes: { ...prev.notes, sessionNotes: e.target.value },
+                }),
+                'Updated session notes',
+              )
+            }
+            placeholder="Track quests, NPCs met, debts owed, and loot clues..."
+            className="w-full rounded-lg bg-black/45 border border-amber-500/15 p-3 text-sm font-lore text-zinc-200 focus:outline-none focus:border-amber-400"
+          />
+        </OrnateCard>
+
+        {isDm && (
+          <OrnateCard className="p-4 flex flex-col gap-2" glow="violet">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200 flex items-center gap-2">
+                <EyeOff className="w-4 h-4 text-violet-300" />
+                Secret DM Notes
+              </h3>
+              <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-violet-500/20 text-violet-200 border border-violet-400/35">
+                <Lock className="w-2.5 h-2.5" /> Hidden from players
+              </span>
+            </div>
+            <textarea
+              rows={6}
+              value={dmNotes}
+              onChange={(e) => onUpdateDmNotes(e.target.value)}
+              placeholder="Curses, secret patrons, plot twists, or hidden DM reminders..."
+              className="w-full rounded-lg bg-black/55 border border-violet-400/25 p-3 text-sm font-lore text-violet-100 focus:outline-none focus:border-violet-400"
+            />
+          </OrnateCard>
+        )}
+      </div>
+
+      <span className="hidden">
+        <Crown />
+        <Flame />
+        <Skull />
+        <Sparkles />
+      </span>
+    </div>
+  );
+}

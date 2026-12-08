@@ -1,5 +1,6 @@
 import type {
   AbilityKey,
+  CharacterAction,
   CharacterSheet,
   ComputedAbility,
   ComputedCharacter,
@@ -10,6 +11,7 @@ import type {
   RuleModifier,
   Ruleset,
   SkillId,
+  SpellcastingState,
 } from '../types/codex';
 
 export const ABILITY_DEFINITIONS: Array<{
@@ -51,6 +53,33 @@ export const SKILL_DEFINITIONS: Array<{
   { id: 'survival', name: 'Survival', ability: 'wis' },
 ];
 
+export const STANDARD_CONDITIONS = [
+  'Blinded',
+  'Charmed',
+  'Deafened',
+  'Frightened',
+  'Grappled',
+  'Incapacitated',
+  'Invisible',
+  'Paralyzed',
+  'Petrified',
+  'Poisoned',
+  'Prone',
+  'Restrained',
+  'Stunned',
+  'Unconscious',
+] as const;
+
+export const EXHAUSTION_2014_EFFECTS = [
+  'None',
+  'Disadvantage on ability checks',
+  'Speed halved',
+  'Disadvantage on attack rolls & saving throws',
+  'Hit point maximum halved',
+  'Speed reduced to 0',
+  'Death',
+];
+
 export function formatSigned(value: number): string {
   return value >= 0 ? `+${value}` : `${value}`;
 }
@@ -77,203 +106,21 @@ export function proficiencyMultiplier(tier: ProficiencyTier): number {
   }
 }
 
-function applyTargetModifiers(
-  baseParts: Array<{ label: string; value: number }>,
-  modifiers: RuleModifier[],
-  target: ModifierTarget,
-  manualOverride: number | null,
-): ComputedStat {
-  const breakdown: string[] = [];
-  let total = 0;
-
-  for (const part of baseParts) {
-    total += part.value;
-    breakdown.push(`${part.label}: ${part.value}`);
+export function createEmptySpellcasting(): SpellcastingState {
+  const slots: SpellcastingState['slots'] = {};
+  for (let lvl = 1; lvl <= 9; lvl++) {
+    slots[String(lvl)] = { used: 0, max: 0 };
   }
-
-  const relevant = modifiers.filter((m) => m.active && m.target === target);
-  let setFloorOrValue: { source: string; value: number } | null = null;
-
-  for (const mod of relevant) {
-    if (mod.mode === 'set') {
-      setFloorOrValue = { source: mod.source || 'Effect', value: mod.value };
-    } else if (mod.value !== 0) {
-      total += mod.value;
-      breakdown.push(`${mod.source || 'Modifier'}: ${formatSigned(mod.value)}`);
-    }
-  }
-
-  if (setFloorOrValue !== null) {
-    total = setFloorOrValue.value;
-    breakdown.push(`Set by ${setFloorOrValue.source}: ${setFloorOrValue.value}`);
-  }
-
-  if (manualOverride !== null && Number.isFinite(manualOverride)) {
-    return {
-      total: Math.trunc(manualOverride),
-      overridden: true,
-      breakdown: [...breakdown, `DM/Manual Override: ${Math.trunc(manualOverride)}`],
-    };
-  }
-
   return {
-    total,
-    overridden: false,
-    breakdown,
-  };
-}
-
-export function computeCharacterSheet(sheet: CharacterSheet): ComputedCharacter {
-  const modifiers = Array.isArray(sheet.modifiers) ? sheet.modifiers : [];
-  const level = Math.max(1, Math.trunc(sheet.identity.level || 1));
-
-  // 1. Proficiency Bonus
-  const baseProf = levelProficiencyBonus(level);
-  const proficiencyBonus = applyTargetModifiers(
-    [{ label: `Level ${level} Prof`, value: baseProf }],
-    modifiers,
-    'proficiency',
-    sheet.combat.proficiencyOverride,
-  );
-
-  // 2. Ability Scores & Modifiers
-  const abilities = {} as Record<AbilityKey, ComputedAbility>;
-  for (const def of ABILITY_DEFINITIONS) {
-    const entry = sheet.abilities[def.key] ?? { base: 10, bonus: 0, override: null };
-    const parts: Array<{ label: string; value: number }> = [{ label: 'Base', value: entry.base }];
-    if (entry.bonus !== 0) {
-      parts.push({ label: 'Bonus', value: entry.bonus });
-    }
-    const computed = applyTargetModifiers(
-      parts,
-      modifiers,
-      `ability:${def.key}`,
-      entry.override,
-    );
-    abilities[def.key] = {
-      ...computed,
-      key: def.key,
-      modifier: abilityModifier(computed.total),
-    };
-  }
-
-  // 3. Saving Throws
-  const savingThrows = {} as Record<AbilityKey, ComputedStat & { proficient: boolean }>;
-  for (const def of ABILITY_DEFINITIONS) {
-    const save = sheet.savingThrows[def.key] ?? { proficient: false, bonus: 0, override: null };
-    const parts: Array<{ label: string; value: number }> = [
-      { label: `${def.short} Mod`, value: abilities[def.key].modifier },
-    ];
-    if (save.proficient) {
-      parts.push({ label: 'Proficiency', value: proficiencyBonus.total });
-    }
-    if (save.bonus !== 0) {
-      parts.push({ label: 'Bonus', value: save.bonus });
-    }
-    const computed = applyTargetModifiers(
-      parts,
-      modifiers,
-      `save:${def.key}`,
-      save.override,
-    );
-    savingThrows[def.key] = {
-      ...computed,
-      proficient: save.proficient,
-    };
-  }
-
-  // 4. All 18 Skills
-  const skills = {} as Record<SkillId, ComputedSkill>;
-  for (const def of SKILL_DEFINITIONS) {
-    const sk = sheet.skills[def.id] ?? {
-      ability: def.ability,
-      proficiency: 'none' as ProficiencyTier,
-      bonus: 0,
-      override: null,
-    };
-    const abilityKey = sk.ability ?? def.ability;
-    const abilityMod = abilities[abilityKey].modifier;
-    const profAdd = Math.floor(proficiencyBonus.total * proficiencyMultiplier(sk.proficiency));
-    const parts: Array<{ label: string; value: number }> = [
-      { label: `${abilityKey.toUpperCase()} Mod`, value: abilityMod },
-    ];
-    if (profAdd !== 0) {
-      parts.push({
-        label:
-          sk.proficiency === 'expertise'
-            ? 'Expertise (2x)'
-            : sk.proficiency === 'half'
-              ? 'Half Prof'
-              : 'Proficiency',
-        value: profAdd,
-      });
-    }
-    if (sk.bonus !== 0) {
-      parts.push({ label: 'Bonus', value: sk.bonus });
-    }
-
-    const computed = applyTargetModifiers(parts, modifiers, `skill:${def.id}`, sk.override);
-    skills[def.id] = {
-      ...computed,
-      id: def.id,
-      name: def.name,
-      ability: abilityKey,
-      proficiency: sk.proficiency,
-    };
-  }
-
-  // 5. Combat Stats
-  const acParts: Array<{ label: string; value: number }> = [
-    { label: 'Unarmored Base', value: 10 },
-    { label: 'DEX Mod', value: abilities.dex.modifier },
-  ];
-  if (sheet.combat.acBonus !== 0) {
-    acParts.push({ label: 'Armor / Bonus', value: sheet.combat.acBonus });
-  }
-  const ac = applyTargetModifiers(acParts, modifiers, 'ac', sheet.combat.acOverride);
-
-  const initParts: Array<{ label: string; value: number }> = [
-    { label: 'DEX Mod', value: abilities.dex.modifier },
-  ];
-  if (sheet.combat.initiativeBonus !== 0) {
-    initParts.push({ label: 'Bonus', value: sheet.combat.initiativeBonus });
-  }
-  const initiative = applyTargetModifiers(
-    initParts,
-    modifiers,
-    'initiative',
-    sheet.combat.initiativeOverride,
-  );
-
-  const speed = applyTargetModifiers(
-    [{ label: 'Base Walk', value: sheet.combat.speedWalk }],
-    modifiers,
-    'speed',
-    sheet.combat.speedOverride,
-  );
-
-  const hpParts: Array<{ label: string; value: number }> = [
-    { label: 'Base Max HP', value: sheet.combat.hpMaxBase },
-  ];
-  if (sheet.combat.hpMaxBonus !== 0) {
-    hpParts.push({ label: 'Bonus', value: sheet.combat.hpMaxBonus });
-  }
-  const hpMax = applyTargetModifiers(hpParts, modifiers, 'hp_max', sheet.combat.hpMaxOverride);
-
-  return {
-    proficiencyBonus,
-    abilities,
-    savingThrows,
-    skills,
-    ac,
-    initiative,
-    speed,
-    hpMax,
-    passives: {
-      perception: 10 + skills.perception.total,
-      investigation: 10 + skills.investigation.total,
-      insight: 10 + skills.insight.total,
-    },
+    enabled: false,
+    ability: 'int',
+    attackBonus: 0,
+    attackOverride: null,
+    saveDcBonus: 0,
+    saveDcOverride: null,
+    concentratingOn: '',
+    slots,
+    pactSlots: { level: 1, used: 0, max: 0 },
   };
 }
 
@@ -296,6 +143,7 @@ export function createDefaultSheet(name: string, ruleset: Ruleset = '2014'): Cha
       subclass: '',
       background: 'Wanderer',
       level: 1,
+      classes: [],
       alignment: 'Neutral',
       crest: 'd20',
       portraitUrl: '',
@@ -335,15 +183,454 @@ export function createDefaultSheet(name: string, ruleset: Ruleset = '2014'): Cha
       hitDice: '1d8',
       deathSaves: { successes: 0, failures: 0 },
       inspiration: false,
+      exhaustion: 0,
     },
     modifiers: [],
     conditions: [],
+    resources: [],
+    actions: [],
+    spellcasting: createEmptySpellcasting(),
+    spells: [],
+    inventory: [],
+    currency: { cp: 0, sp: 0, ep: 0, gp: 0, pp: 0 },
+    attunementMaxOverride: null,
+    features: [],
+    companions: [],
+    forms: [],
+    activeFormId: null,
     notes: {
       backstory: '',
       sessionNotes: '',
     },
     meta: {
       ruleset,
+    },
+  };
+}
+
+/**
+ * Safely upgrades any Phase 1 or partial sheet JSON into a complete Phase 2 CharacterSheet.
+ */
+export function normalizeSheet(
+  raw: Partial<CharacterSheet> | null | undefined,
+  fallbackName = 'Adventurer',
+  fallbackRuleset: Ruleset = '2014',
+): CharacterSheet {
+  const base = createDefaultSheet(fallbackName, fallbackRuleset);
+  if (!raw || typeof raw !== 'object') return base;
+
+  const defaultSpells = createEmptySpellcasting();
+  const rawSpellcasting = raw.spellcasting ?? defaultSpells;
+  const mergedSlots: SpellcastingState['slots'] = { ...defaultSpells.slots };
+  for (let lvl = 1; lvl <= 9; lvl++) {
+    const key = String(lvl);
+    if (rawSpellcasting.slots?.[key]) {
+      mergedSlots[key] = {
+        used: Math.max(0, Math.trunc(rawSpellcasting.slots[key].used ?? 0)),
+        max: Math.max(0, Math.trunc(rawSpellcasting.slots[key].max ?? 0)),
+      };
+    }
+  }
+
+  return {
+    identity: {
+      ...base.identity,
+      ...(raw.identity ?? {}),
+      classes: Array.isArray(raw.identity?.classes) ? raw.identity.classes : [],
+    },
+    abilities: { ...base.abilities, ...(raw.abilities ?? {}) },
+    savingThrows: { ...base.savingThrows, ...(raw.savingThrows ?? {}) },
+    skills: { ...base.skills, ...(raw.skills ?? {}) },
+    combat: {
+      ...base.combat,
+      ...(raw.combat ?? {}),
+      deathSaves: {
+        ...base.combat.deathSaves,
+        ...(raw.combat?.deathSaves ?? {}),
+      },
+      exhaustion: Math.max(0, Math.min(6, Math.trunc(raw.combat?.exhaustion ?? 0))),
+    },
+    modifiers: Array.isArray(raw.modifiers) ? raw.modifiers : [],
+    conditions: Array.isArray(raw.conditions) ? raw.conditions : [],
+    resources: Array.isArray(raw.resources) ? raw.resources : [],
+    actions: Array.isArray(raw.actions) ? raw.actions : [],
+    spellcasting: {
+      ...defaultSpells,
+      ...rawSpellcasting,
+      slots: mergedSlots,
+      pactSlots: {
+        ...defaultSpells.pactSlots,
+        ...(rawSpellcasting.pactSlots ?? {}),
+      },
+    },
+    spells: Array.isArray(raw.spells) ? raw.spells : [],
+    inventory: Array.isArray(raw.inventory) ? raw.inventory : [],
+    currency: { ...base.currency, ...(raw.currency ?? {}) },
+    attunementMaxOverride: raw.attunementMaxOverride ?? null,
+    features: Array.isArray(raw.features) ? raw.features : [],
+    companions: Array.isArray(raw.companions) ? raw.companions : [],
+    forms: Array.isArray(raw.forms) ? raw.forms : [],
+    activeFormId: raw.activeFormId ?? null,
+    notes: { ...base.notes, ...(raw.notes ?? {}) },
+    meta: { ...base.meta, ...(raw.meta ?? {}) },
+  };
+}
+
+function applyTargetModifiers(
+  baseParts: Array<{ label: string; value: number }>,
+  modifiers: RuleModifier[],
+  target: ModifierTarget,
+  manualOverride: number | null,
+): ComputedStat {
+  const breakdown: string[] = [];
+  let total = 0;
+
+  for (const part of baseParts) {
+    total += part.value;
+    breakdown.push(`${part.label}: ${part.value}`);
+  }
+
+  const relevant = modifiers.filter((m) => m.active && m.target === target);
+  let setVal: { source: string; value: number } | null = null;
+
+  for (const mod of relevant) {
+    if (mod.mode === 'set') {
+      setVal = { source: mod.source || 'Effect', value: mod.value };
+    } else if (mod.value !== 0) {
+      total += mod.value;
+      breakdown.push(`${mod.source || 'Modifier'}: ${formatSigned(mod.value)}`);
+    }
+  }
+
+  if (setVal !== null) {
+    total = setVal.value;
+    breakdown.push(`Set by ${setVal.source}: ${setVal.value}`);
+  }
+
+  if (manualOverride !== null && Number.isFinite(manualOverride)) {
+    return {
+      total: Math.trunc(manualOverride),
+      overridden: true,
+      breakdown: [...breakdown, `DM/Manual Override: ${Math.trunc(manualOverride)}`],
+    };
+  }
+
+  return {
+    total,
+    overridden: false,
+    breakdown,
+  };
+}
+
+export function computeCharacterSheet(
+  rawSheet: CharacterSheet,
+  rulesetOverride?: Ruleset,
+): ComputedCharacter {
+  const sheet = normalizeSheet(rawSheet, rawSheet?.identity?.name, rawSheet?.meta?.ruleset);
+  const ruleset = rulesetOverride ?? sheet.meta.ruleset ?? '2014';
+  const modifiers = sheet.modifiers;
+
+  // Multiclass total level or single identity level
+  const classLevelSum = sheet.identity.classes.reduce(
+    (sum, c) => sum + Math.max(0, Math.trunc(c.level || 0)),
+    0,
+  );
+  const effectiveLevel = Math.max(
+    1,
+    Math.min(20, classLevelSum > 0 ? classLevelSum : Math.trunc(sheet.identity.level || 1)),
+  );
+
+  // Active Alternative Form / Transformation
+  const activeForm = sheet.activeFormId
+    ? sheet.forms.find((f) => f.id === sheet.activeFormId) ?? null
+    : null;
+
+  // Exhaustion rules (2024 gives -2 per level to d20 tests and -5ft speed per level)
+  const exhaustion = Math.max(0, Math.min(6, Math.trunc(sheet.combat.exhaustion || 0)));
+  const exhaustionPenalty2024 = ruleset === '2024' && exhaustion > 0 ? -2 * exhaustion : 0;
+
+  // 1. Proficiency Bonus
+  const baseProf = levelProficiencyBonus(effectiveLevel);
+  const proficiencyBonus = applyTargetModifiers(
+    [{ label: `Level ${effectiveLevel} Prof`, value: baseProf }],
+    modifiers,
+    'proficiency',
+    sheet.combat.proficiencyOverride,
+  );
+
+  // 2. Ability Scores & Modifiers (respecting active transformation STR/DEX/CON overrides)
+  const abilities = {} as Record<AbilityKey, ComputedAbility>;
+  for (const def of ABILITY_DEFINITIONS) {
+    const entry = sheet.abilities[def.key];
+    const parts: Array<{ label: string; value: number }> = [{ label: 'Base', value: entry.base }];
+    if (entry.bonus !== 0) {
+      parts.push({ label: 'Bonus', value: entry.bonus });
+    }
+    const formPhysicalOverride =
+      activeForm &&
+      (def.key === 'str' && activeForm.strOverride !== null
+        ? activeForm.strOverride
+        : def.key === 'dex' && activeForm.dexOverride !== null
+          ? activeForm.dexOverride
+          : def.key === 'con' && activeForm.conOverride !== null
+            ? activeForm.conOverride
+            : null);
+
+    const computed = applyTargetModifiers(
+      parts,
+      modifiers,
+      `ability:${def.key}`,
+      entry.override ?? formPhysicalOverride,
+    );
+    abilities[def.key] = {
+      ...computed,
+      key: def.key,
+      modifier: abilityModifier(computed.total),
+    };
+  }
+
+  // 3. Saving Throws
+  const savingThrows = {} as Record<AbilityKey, ComputedStat & { proficient: boolean }>;
+  for (const def of ABILITY_DEFINITIONS) {
+    const save = sheet.savingThrows[def.key];
+    const parts: Array<{ label: string; value: number }> = [
+      { label: `${def.short} Mod`, value: abilities[def.key].modifier },
+    ];
+    if (save.proficient) {
+      parts.push({ label: 'Proficiency', value: proficiencyBonus.total });
+    }
+    if (save.bonus !== 0) {
+      parts.push({ label: 'Bonus', value: save.bonus });
+    }
+    if (exhaustionPenalty2024 !== 0) {
+      parts.push({ label: `2024 Exhaustion (${exhaustion})`, value: exhaustionPenalty2024 });
+    }
+    const computed = applyTargetModifiers(parts, modifiers, `save:${def.key}`, save.override);
+    savingThrows[def.key] = {
+      ...computed,
+      proficient: save.proficient,
+    };
+  }
+
+  // 4. All 18 Skills
+  const skills = {} as Record<SkillId, ComputedSkill>;
+  for (const def of SKILL_DEFINITIONS) {
+    const sk = sheet.skills[def.id];
+    const abilityKey = sk.ability ?? def.ability;
+    const abilityMod = abilities[abilityKey].modifier;
+    const profAdd = Math.floor(proficiencyBonus.total * proficiencyMultiplier(sk.proficiency));
+    const parts: Array<{ label: string; value: number }> = [
+      { label: `${abilityKey.toUpperCase()} Mod`, value: abilityMod },
+    ];
+    if (profAdd !== 0) {
+      parts.push({
+        label:
+          sk.proficiency === 'expertise'
+            ? 'Expertise (2x)'
+            : sk.proficiency === 'half'
+              ? 'Half Prof'
+              : 'Proficiency',
+        value: profAdd,
+      });
+    }
+    if (sk.bonus !== 0) {
+      parts.push({ label: 'Bonus', value: sk.bonus });
+    }
+    if (exhaustionPenalty2024 !== 0) {
+      parts.push({ label: `2024 Exhaustion (${exhaustion})`, value: exhaustionPenalty2024 });
+    }
+
+    const computed = applyTargetModifiers(parts, modifiers, `skill:${def.id}`, sk.override);
+    skills[def.id] = {
+      ...computed,
+      id: def.id,
+      name: def.name,
+      ability: abilityKey,
+      proficiency: sk.proficiency,
+    };
+  }
+
+  // 5. Combat Stats
+  const acParts: Array<{ label: string; value: number }> = [
+    { label: 'Unarmored Base', value: 10 },
+    { label: 'DEX Mod', value: abilities.dex.modifier },
+  ];
+  if (sheet.combat.acBonus !== 0) {
+    acParts.push({ label: 'Armor / Bonus', value: sheet.combat.acBonus });
+  }
+  const ac = applyTargetModifiers(
+    acParts,
+    modifiers,
+    'ac',
+    sheet.combat.acOverride ?? (activeForm?.ac ?? null),
+  );
+
+  const initParts: Array<{ label: string; value: number }> = [
+    { label: 'DEX Mod', value: abilities.dex.modifier },
+  ];
+  if (sheet.combat.initiativeBonus !== 0) {
+    initParts.push({ label: 'Bonus', value: sheet.combat.initiativeBonus });
+  }
+  if (exhaustionPenalty2024 !== 0) {
+    initParts.push({ label: '2024 Exhaustion', value: exhaustionPenalty2024 });
+  }
+  const initiative = applyTargetModifiers(
+    initParts,
+    modifiers,
+    'initiative',
+    sheet.combat.initiativeOverride,
+  );
+
+  const speedParts: Array<{ label: string; value: number }> = [
+    { label: 'Base Walk', value: sheet.combat.speedWalk },
+  ];
+  if (ruleset === '2024' && exhaustion > 0) {
+    speedParts.push({ label: '2024 Exhaustion', value: -5 * exhaustion });
+  } else if (ruleset === '2014' && exhaustion >= 5) {
+    speedParts.push({ label: '2014 Exhaustion 5+', value: -sheet.combat.speedWalk });
+  }
+  const speed = applyTargetModifiers(speedParts, modifiers, 'speed', sheet.combat.speedOverride);
+
+  const hpParts: Array<{ label: string; value: number }> = [
+    { label: 'Base Max HP', value: sheet.combat.hpMaxBase },
+  ];
+  if (sheet.combat.hpMaxBonus !== 0) {
+    hpParts.push({ label: 'Bonus', value: sheet.combat.hpMaxBonus });
+  }
+  const hpMax = applyTargetModifiers(hpParts, modifiers, 'hp_max', sheet.combat.hpMaxOverride);
+
+  // 6. Spellcasting DC & Attack
+  const spellAbilityMod = abilities[sheet.spellcasting.ability].modifier;
+  const spellSaveDc = applyTargetModifiers(
+    [
+      { label: 'Base', value: 8 },
+      { label: 'Proficiency', value: proficiencyBonus.total },
+      { label: `${sheet.spellcasting.ability.toUpperCase()} Mod`, value: spellAbilityMod },
+      ...(sheet.spellcasting.saveDcBonus !== 0
+        ? [{ label: 'Bonus', value: sheet.spellcasting.saveDcBonus }]
+        : []),
+    ],
+    modifiers,
+    'spell_dc',
+    sheet.spellcasting.saveDcOverride,
+  );
+
+  const spellAttack = applyTargetModifiers(
+    [
+      { label: 'Proficiency', value: proficiencyBonus.total },
+      { label: `${sheet.spellcasting.ability.toUpperCase()} Mod`, value: spellAbilityMod },
+      ...(sheet.spellcasting.attackBonus !== 0
+        ? [{ label: 'Bonus', value: sheet.spellcasting.attackBonus }]
+        : []),
+    ],
+    modifiers,
+    'spell_attack',
+    sheet.spellcasting.attackOverride,
+  );
+
+  const attunementUsed = sheet.inventory.filter((item) => item.attuned).length;
+  const attunementMax =
+    sheet.attunementMaxOverride !== null
+      ? Math.max(0, Math.trunc(sheet.attunementMaxOverride))
+      : 3;
+
+  return {
+    effectiveLevel,
+    proficiencyBonus,
+    abilities,
+    savingThrows,
+    skills,
+    ac,
+    initiative,
+    speed,
+    hpMax,
+    spellSaveDc,
+    spellAttack,
+    attunementUsed,
+    attunementMax,
+    exhaustionPenalty2024,
+    activeFormName: activeForm?.name ?? null,
+    passives: {
+      perception: 10 + skills.perception.total,
+      investigation: 10 + skills.investigation.total,
+      insight: 10 + skills.insight.total,
+    },
+  };
+}
+
+export function computeActionAttackBonus(
+  action: CharacterAction,
+  computed: ComputedCharacter,
+): number {
+  if (action.attackOverride !== null && Number.isFinite(action.attackOverride)) {
+    return Math.trunc(action.attackOverride);
+  }
+  if (action.attackAbility === 'spell') {
+    return computed.spellAttack.total + action.attackBonus;
+  }
+  if (action.attackAbility === 'none') {
+    return action.attackBonus;
+  }
+  const abMod = computed.abilities[action.attackAbility].modifier;
+  const prof = action.proficient ? computed.proficiencyBonus.total : 0;
+  return abMod + prof + action.attackBonus + computed.exhaustionPenalty2024;
+}
+
+export function computeActionDamageFormula(
+  action: CharacterAction,
+  computed: ComputedCharacter,
+): string {
+  const base = action.damageFormula.trim() || '1d6';
+  if (action.damageAbility === 'none') return base;
+  const mod = computed.abilities[action.damageAbility].modifier;
+  if (mod === 0) return base;
+  return `${base}${formatSigned(mod)}`;
+}
+
+export function applyRestToSheet(
+  rawSheet: CharacterSheet,
+  restType: 'short' | 'long',
+): CharacterSheet {
+  const sheet = normalizeSheet(rawSheet, rawSheet.identity.name, rawSheet.meta.ruleset);
+  const computed = computeCharacterSheet(sheet);
+
+  const nextResources = sheet.resources.map((r) => {
+    const shouldRecover =
+      r.recoverOn === 'short' ||
+      (restType === 'long' && (r.recoverOn === 'long' || r.recoverOn === 'dawn'));
+    return shouldRecover ? { ...r, current: r.max } : r;
+  });
+
+  if (restType === 'short') {
+    return {
+      ...sheet,
+      resources: nextResources,
+      spellcasting: {
+        ...sheet.spellcasting,
+        pactSlots: { ...sheet.spellcasting.pactSlots, used: 0 },
+      },
+    };
+  }
+
+  const nextSlots: SpellcastingState['slots'] = {};
+  for (const [lvl, pool] of Object.entries(sheet.spellcasting.slots)) {
+    nextSlots[lvl] = { ...pool, used: 0 };
+  }
+
+  return {
+    ...sheet,
+    combat: {
+      ...sheet.combat,
+      hpCurrent: computed.hpMax.total,
+      deathSaves: { successes: 0, failures: 0 },
+      exhaustion: Math.max(0, sheet.combat.exhaustion - 1),
+    },
+    resources: nextResources,
+    spellcasting: {
+      ...sheet.spellcasting,
+      concentratingOn: '',
+      slots: nextSlots,
+      pactSlots: { ...sheet.spellcasting.pactSlots, used: 0 },
     },
   };
 }

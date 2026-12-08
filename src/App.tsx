@@ -411,6 +411,7 @@ export function App() {
                     isDm={true}
                     onSave={handleSaveCharacter}
                     onRollD20={handleRollD20}
+                    onRollExpression={(expr, label) => handleRollExpression(expr, label, false)}
                     onLoadHistory={async (characterId) => {
                       const res = await callCodex<{ history: HistoryRecord[] }>(
                         'dm.getHistory',
@@ -502,6 +503,7 @@ export function App() {
                     isDm={false}
                     onSave={handleSaveCharacter}
                     onRollD20={handleRollD20}
+                    onRollExpression={(expr, label) => handleRollExpression(expr, label, false)}
                   />
                 ) : (
                   <OrnateCard className="p-10 text-center flex flex-col items-center gap-3" glow="emerald">
@@ -534,7 +536,7 @@ export function App() {
 
       <footer className="border-t border-amber-500/15 py-3 px-4 text-center text-[11px] text-zinc-500 flex items-center justify-center gap-2">
         <Scroll className="w-3.5 h-3.5 text-amber-400/60" />
-        Dumat Character Codex • Phase 1 Living Sheet • Modular 2014 / 2024 / Homebrew Engine
+        Dumat Character Codex • Phase 2 Complete Sheet • Modular 2014 / 2024 / Homebrew Engine
       </footer>
     </div>
   );

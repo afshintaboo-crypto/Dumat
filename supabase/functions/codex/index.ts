@@ -15,6 +15,13 @@ import { createStarterSheet } from '../_shared/starterSheet.ts';
 
 function stripDmOnlyFields<T extends Record<string, unknown>>(charRow: T): Omit<T, 'dm_notes'> {
   const { dm_notes: _omit, ...rest } = charRow;
+  const rawSheet = rest.sheet as Record<string, unknown> | undefined;
+  if (rawSheet && Array.isArray(rawSheet.features)) {
+    const visibleFeatures = rawSheet.features.filter(
+      (f) => !(f && typeof f === 'object' && (f as { hiddenFromPlayer?: boolean }).hiddenFromPlayer),
+    );
+    return { ...rest, sheet: { ...rawSheet, features: visibleFeatures } };
+  }
   return rest;
 }
 
@@ -518,8 +525,22 @@ Deno.serve(async (req: Request) => {
         body.ruleset === '2014' || body.ruleset === '2024' || body.ruleset === 'homebrew'
           ? body.ruleset
           : existing.ruleset;
-      const nextSheet =
-        body.sheet && typeof body.sheet === 'object' ? body.sheet : existing.sheet;
+      let nextSheet =
+        body.sheet && typeof body.sheet === 'object' ? (body.sheet as Record<string, unknown>) : existing.sheet;
+      if (!dmSession && nextSheet && typeof nextSheet === 'object') {
+        const existingSheet = existing.sheet as Record<string, unknown> | undefined;
+        const existingHidden = Array.isArray(existingSheet?.features)
+          ? existingSheet.features.filter(
+              (f) => f && typeof f === 'object' && (f as { hiddenFromPlayer?: boolean }).hiddenFromPlayer,
+            )
+          : [];
+        const incomingVisible = Array.isArray(nextSheet.features)
+          ? nextSheet.features.filter(
+              (f) => !(f && typeof f === 'object' && (f as { hiddenFromPlayer?: boolean }).hiddenFromPlayer),
+            )
+          : [];
+        nextSheet = { ...nextSheet, features: [...incomingVisible, ...existingHidden] };
+      }
       const nextDmNotes =
         dmSession && typeof body.dmNotes === 'string' ? body.dmNotes : existing.dm_notes;
       const nextRevision = (existing.revision ?? 1) + 1;
