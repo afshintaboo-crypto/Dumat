@@ -5,9 +5,11 @@ import {
   computeActionAttackBonus,
   computeActionDamageFormula,
   computeCharacterSheet,
+  computeMulticlassSpellSlots,
   createDefaultSheet,
   normalizeSheet,
   normalizeSummon,
+  reconcileClassProgression,
 } from './rulesEngine';
 import { rollD20, rollDiceExpression } from './dice';
 
@@ -156,5 +158,69 @@ describe('Dumat modular rules engine (Phase 1 + Phase 2)', () => {
 
     const healed = applyDamageOrHealToSummon(damaged, 'heal', 20);
     expect(healed.hpCurrent).toBe(95);
+  });
+
+  it('computes multiclass spell slots, Warlock Pact Magic separation, and per-class spell sources', () => {
+    const sheet = createDefaultSheet('Jhon Swan', 'homebrew');
+    sheet.abilities.cha.base = 18; // +4
+    sheet.identity.classes = [
+      { id: 'c1', name: 'Warlock', subclass: 'The Shadow Cabal', level: 8, hitDie: 'd8' },
+      { id: 'c2', name: 'Sorcerer', subclass: 'Deathtouched', level: 3, hitDie: 'd6' },
+    ];
+    const updated = reconcileClassProgression(sheet, sheet.identity.classes);
+    expect(updated.identity.level).toBe(11);
+    expect(updated.combat.hitDice).toBe('8d8/3d6');
+    expect(updated.spellcasting.slots['1'].max).toBe(4);
+    expect(updated.spellcasting.slots['2'].max).toBe(2);
+    expect(updated.spellcasting.slots['3'].max).toBe(0);
+    expect(updated.spellcasting.pactSlots).toEqual({ level: 4, max: 2, used: 0 });
+
+    const computed = computeCharacterSheet(updated);
+    expect(computed.spellSources).toHaveLength(2);
+    expect(computed.spellSources[0].className).toBe('Warlock');
+    expect(computed.spellSources[0].isPact).toBe(true);
+    expect(computed.spellSources[1].className).toBe('Sorcerer');
+    expect(computed.spellSources[1].isPact).toBe(false);
+  });
+
+  it('computes Grave Warden + Wizard multiclass slots, feature mechanical modifiers, and passive breakdowns', () => {
+    const mc = computeMulticlassSpellSlots([
+      { id: 'c1', name: 'Grave Warden', subclass: 'Requiem of the Ash', level: 4, hitDie: 'd8' },
+      { id: 'c2', name: 'Wizard', subclass: 'School of Divination', level: 3, hitDie: 'd6' },
+    ]);
+    expect(mc.effectiveCasterLevel).toBe(7);
+    expect(mc.slots['1']).toBe(4);
+    expect(mc.slots['2']).toBe(3);
+    expect(mc.slots['3']).toBe(3);
+    expect(mc.slots['4']).toBe(1);
+
+    const sheet = createDefaultSheet('Vex', 'homebrew');
+    sheet.abilities.wis.base = 20; // +5
+    sheet.identity.level = 9; // +4 prof
+    sheet.features.push({
+      id: 'f-tg',
+      name: "Time's Guardian",
+      kind: 'subclass',
+      source: 'Time Domain',
+      description: '+3 AC reaction',
+      hiddenFromPlayer: false,
+      active: true,
+      mechanicalModifiers: [{ target: 'ac', mode: 'add', value: 3 }],
+    });
+    sheet.modifiers.push({
+      id: 'obs',
+      source: 'Observant',
+      target: 'passive_perception',
+      mode: 'add',
+      value: 5,
+      active: true,
+      category: 'class',
+    });
+
+    const computed = computeCharacterSheet(sheet);
+    expect(computed.ac.total).toBe(14); // 10 + 1 DEX + 3 Time's Guardian
+    expect(computed.ac.items.some((i) => i.label === "Time's Guardian" && i.value === 3)).toBe(true);
+    expect(computed.passives.perception).toBe(20); // 10 + 5 WIS + 5 Observant
+    expect(computed.passiveStats.perception.items).toHaveLength(3);
   });
 });

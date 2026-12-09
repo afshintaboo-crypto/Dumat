@@ -13,14 +13,61 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import type { CharacterSheet, FeatureEntry, FeatureKind } from '../../types/codex';
+import type {
+  AbilityKey,
+  ActionActivation,
+  CharacterSheet,
+  FeatureAutomationKind,
+  FeatureEntry,
+  FeatureKind,
+  FeatureMechanicalModifier,
+  ModifierTarget,
+  ResourceRecovery,
+} from '../../types/codex';
+import { ABILITY_DEFINITIONS, SKILL_DEFINITIONS } from '../../engine/rulesEngine';
 import { OrnateCard } from '../FantasyArt';
 import { FEATURE_KIND_FA, translateShortField } from '../../i18n/dndTerms';
 import { useI18n } from '../../i18n/I18nContext';
 
+const FEATURE_KINDS: Array<{
+  kind: FeatureKind;
+  label: string;
+  badgeStyle: string;
+}> = [
+  { kind: 'class', label: 'Class Feature', badgeStyle: 'bg-amber-500/20 text-amber-200 border-amber-400/35' },
+  { kind: 'subclass', label: 'Subclass Feature', badgeStyle: 'bg-amber-600/20 text-amber-100 border-amber-400/35' },
+  { kind: 'race', label: 'Racial Trait', badgeStyle: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35' },
+  { kind: 'background', label: 'Background Feature', badgeStyle: 'bg-teal-500/20 text-teal-200 border-teal-400/35' },
+  { kind: 'feat', label: 'Feat', badgeStyle: 'bg-amber-500/20 text-amber-100 border-amber-300/40' },
+  { kind: 'passive', label: 'Passive Ability', badgeStyle: 'bg-zinc-700/50 text-zinc-200 border-zinc-500/40' },
+  { kind: 'custom', label: 'Custom Ability', badgeStyle: 'bg-sky-500/20 text-sky-200 border-sky-400/40' },
+  { kind: 'blessing', label: 'Divine Blessing', badgeStyle: 'bg-yellow-500/25 text-yellow-200 border-yellow-300/50' },
+  { kind: 'patron', label: 'Patron Power', badgeStyle: 'bg-violet-500/25 text-violet-200 border-violet-400/45' },
+  { kind: 'primordial', label: 'Primordial Power', badgeStyle: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40' },
+  { kind: 'curse', label: 'Curse / Injury', badgeStyle: 'bg-rose-600/25 text-rose-200 border-rose-500/45' },
+  { kind: 'injury', label: 'Permanent Injury', badgeStyle: 'bg-orange-600/25 text-orange-200 border-orange-400/45' },
+  { kind: 'transformation', label: 'Transformation', badgeStyle: 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/40' },
+  { kind: 'hidden', label: 'Hidden Ability', badgeStyle: 'bg-zinc-800 text-violet-200 border-violet-400/45' },
+];
+
+const MOD_TARGET_OPTIONS: Array<{ value: ModifierTarget; label: string }> = [
+  { value: 'ac', label: 'Armor Class (AC)' },
+  { value: 'initiative', label: 'Initiative' },
+  { value: 'speed', label: 'Walk Speed' },
+  { value: 'hp_max', label: 'Max HP' },
+  { value: 'proficiency', label: 'Proficiency Bonus' },
+  { value: 'spell_dc', label: 'Spell Save DC' },
+  { value: 'spell_attack', label: 'Spell Attack' },
+  { value: 'passive_perception', label: 'Passive Perception' },
+  ...ABILITY_DEFINITIONS.map((a) => ({ value: `ability:${a.key}` as ModifierTarget, label: `Ability: ${a.label}` })),
+  ...ABILITY_DEFINITIONS.map((a) => ({ value: `save:${a.key}` as ModifierTarget, label: `Save: ${a.label}` })),
+  ...SKILL_DEFINITIONS.map((s) => ({ value: `skill:${s.id}` as ModifierTarget, label: `Skill: ${s.name}` })),
+];
+
 interface FeaturesLorePanelProps {
   sheet: CharacterSheet;
   isDm: boolean;
+  canEditCustomFeatures?: boolean;
   dmNotes: string;
   onUpdateDmNotes: (next: string) => void;
   onUpdateSheet: (
@@ -30,25 +77,10 @@ interface FeaturesLorePanelProps {
   ) => void;
 }
 
-const FEATURE_KINDS: Array<{
-  kind: FeatureKind;
-  label: string;
-  badgeStyle: string;
-}> = [
-  { kind: 'class', label: 'Class Feature', badgeStyle: 'bg-amber-500/20 text-amber-200 border-amber-400/35' },
-  { kind: 'race', label: 'Race / Species', badgeStyle: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35' },
-  { kind: 'feat', label: 'Feat', badgeStyle: 'bg-amber-500/20 text-amber-100 border-amber-300/40' },
-  { kind: 'blessing', label: 'Divine Blessing', badgeStyle: 'bg-yellow-500/25 text-yellow-200 border-yellow-300/50' },
-  { kind: 'patron', label: 'Patron Ability', badgeStyle: 'bg-violet-500/25 text-violet-200 border-violet-400/45' },
-  { kind: 'primordial', label: 'Primordial Power', badgeStyle: 'bg-cyan-500/20 text-cyan-200 border-cyan-400/40' },
-  { kind: 'curse', label: 'Curse', badgeStyle: 'bg-rose-600/25 text-rose-200 border-rose-500/45' },
-  { kind: 'injury', label: 'Permanent Injury', badgeStyle: 'bg-orange-600/25 text-orange-200 border-orange-400/45' },
-  { kind: 'hidden', label: 'Hidden Ability', badgeStyle: 'bg-zinc-800 text-violet-200 border-violet-400/45' },
-];
-
 export function FeaturesLorePanel({
   sheet,
   isDm,
+  canEditCustomFeatures = true,
   dmNotes,
   onUpdateDmNotes,
   onUpdateSheet,
@@ -57,32 +89,125 @@ export function FeaturesLorePanel({
   const [filterKind, setFilterKind] = useState<'all' | FeatureKind>('all');
   const [expandedFeats, setExpandedFeats] = useState<Record<string, boolean>>({});
   const [showAdd, setShowAdd] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [fName, setFName] = useState('');
   const [fKind, setFKind] = useState<FeatureKind>('class');
   const [fSource, setFSource] = useState('');
+  const [fClassName, setFClassName] = useState('');
+  const [fSubclassName, setFSubclassName] = useState('');
+  const [fReqLevel, setFReqLevel] = useState('');
+  const [fActionType, setFActionType] = useState<ActionActivation | 'passive' | 'none'>('passive');
+  const [fMaxUses, setFMaxUses] = useState('');
+  const [fRecoverOn, setFRecoverOn] = useState<ResourceRecovery>('long');
+  const [fDice, setFDice] = useState('');
+  const [fSaveAb, setFSaveAb] = useState<AbilityKey | ''>('');
+  const [fSaveDc, setFSaveDc] = useState('');
+  const [fDuration, setFDuration] = useState('');
+  const [fPrereq, setFPrereq] = useState('');
+  const [fAutoKind, setFAutoKind] = useState<FeatureAutomationKind>('none');
+  const [fMechTarget, setFMechTarget] = useState<ModifierTarget | ''>('');
+  const [fMechValue, setFMechValue] = useState('0');
   const [fDesc, setFDesc] = useState('');
   const [fHidden, setFHidden] = useState(false);
 
+  function resetForm() {
+    setEditingId(null);
+    setFName('');
+    setFKind('class');
+    setFSource('');
+    setFClassName('');
+    setFSubclassName('');
+    setFReqLevel('');
+    setFActionType('passive');
+    setFMaxUses('');
+    setFRecoverOn('long');
+    setFDice('');
+    setFSaveAb('');
+    setFSaveDc('');
+    setFDuration('');
+    setFPrereq('');
+    setFAutoKind('none');
+    setFMechTarget('');
+    setFMechValue('0');
+    setFDesc('');
+    setFHidden(false);
+  }
+
+  function startEditingFeature(feat: FeatureEntry) {
+    setEditingId(feat.id);
+    setFName(feat.name);
+    setFKind(feat.kind);
+    setFSource(feat.source);
+    setFClassName(feat.className ?? '');
+    setFSubclassName(feat.subclassName ?? '');
+    setFReqLevel(feat.requiredLevel ? String(feat.requiredLevel) : '');
+    setFActionType(feat.actionType ?? 'passive');
+    setFMaxUses(feat.maxUses !== null && feat.maxUses !== undefined ? String(feat.maxUses) : '');
+    setFRecoverOn(feat.recoverOn ?? 'long');
+    setFDice(feat.diceFormula ?? '');
+    setFSaveAb(feat.saveAbility ?? '');
+    setFSaveDc(feat.saveDc ? String(feat.saveDc) : '');
+    setFDuration(feat.duration ?? '');
+    setFPrereq(feat.prerequisites ?? '');
+    setFAutoKind(feat.automation?.kind ?? 'none');
+    setFMechTarget(feat.mechanicalModifiers?.[0]?.target ?? '');
+    setFMechValue(String(feat.mechanicalModifiers?.[0]?.value ?? 0));
+    setFDesc(feat.description);
+    setFHidden(feat.hiddenFromPlayer);
+    setShowAdd(true);
+  }
+
   function handleAddFeature(e: React.FormEvent) {
     e.preventDefault();
-    if (!fName.trim()) return;
+    if (!fName.trim() || !canEditCustomFeatures) return;
+    const maxUsesNum = fMaxUses.trim() !== '' ? Math.max(1, Math.trunc(Number(fMaxUses) || 1)) : null;
+    const mechMods: FeatureMechanicalModifier[] =
+      fMechTarget && Number(fMechValue) !== 0
+        ? [{ target: fMechTarget, mode: 'add', value: Math.trunc(Number(fMechValue) || 0) }]
+        : [];
+
+    const existingFeat = editingId ? sheet.features.find((f) => f.id === editingId) : undefined;
     const entry: FeatureEntry = {
-      id: crypto.randomUUID(),
+      ...(existingFeat ?? {}),
+      id: editingId ?? crypto.randomUUID(),
       name: fName.trim(),
       kind: fKind,
       source: fSource.trim() || 'Campaign',
       description: fDesc.trim(),
       hiddenFromPlayer: isDm && (fHidden || fKind === 'hidden'),
+      className: fClassName.trim() || undefined,
+      subclassName: fSubclassName.trim() || undefined,
+      requiredLevel: fReqLevel.trim() ? Math.max(1, Math.trunc(Number(fReqLevel) || 1)) : undefined,
+      actionType: fActionType,
+      maxUses: maxUsesNum,
+      currentUses:
+        maxUsesNum !== null
+          ? Math.min(maxUsesNum, existingFeat?.currentUses ?? maxUsesNum)
+          : null,
+      recoverOn: fRecoverOn,
+      diceFormula: fDice.trim() || undefined,
+      saveAbility: fSaveAb || null,
+      saveDc: fSaveDc.trim() ? Math.trunc(Number(fSaveDc)) : null,
+      duration: fDuration.trim() || undefined,
+      prerequisites: fPrereq.trim() || undefined,
+      mechanicalModifiers: mechMods.length > 0 ? mechMods : existingFeat?.mechanicalModifiers,
+      automation:
+        fAutoKind !== 'none'
+          ? { ...(existingFeat?.automation ?? {}), kind: fAutoKind }
+          : existingFeat?.automation,
     };
+
     onUpdateSheet(
-      (prev) => ({ ...prev, features: [...prev.features, entry] }),
-      `Added ${fKind}: ${entry.name}`,
+      (prev) => ({
+        ...prev,
+        features: editingId
+          ? prev.features.map((f) => (f.id === editingId ? entry : f))
+          : [...prev.features, entry],
+      }),
+      editingId ? `Updated feature: ${entry.name}` : `Added ${fKind}: ${entry.name}`,
       true,
     );
-    setFName('');
-    setFSource('');
-    setFDesc('');
-    setFHidden(false);
+    resetForm();
     setShowAdd(false);
   }
 
@@ -132,7 +257,7 @@ export function FeaturesLorePanel({
           </div>
         </div>
 
-        {showAdd && (
+        {showAdd && canEditCustomFeatures && (
           <form
             onSubmit={handleAddFeature}
             className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 mb-4 p-3.5 rounded-xl bg-black/50 border border-amber-500/25"
@@ -141,8 +266,8 @@ export function FeaturesLorePanel({
               type="text"
               value={fName}
               onChange={(e) => setFName(e.target.value)}
-              placeholder="Feature / Blessing / Curse name..."
-              className="sm:col-span-5 rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-amber-100"
+              placeholder="Feature / Ability name..."
+              className="sm:col-span-4 rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-amber-100"
             />
             <select
               value={fKind}
@@ -159,11 +284,99 @@ export function FeaturesLorePanel({
               type="text"
               value={fSource}
               onChange={(e) => setFSource(e.target.value)}
-              placeholder="Source (e.g. Dumat, Level 3)"
-              className="sm:col-span-3 rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
+              placeholder="Source (e.g. Dumat, PHB)"
+              className="sm:col-span-4 rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-100"
+            />
+            <input
+              type="text"
+              value={fClassName}
+              onChange={(e) => setFClassName(e.target.value)}
+              placeholder="Class (optional)"
+              className="sm:col-span-3 rounded-lg bg-black/60 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100"
+            />
+            <input
+              type="text"
+              value={fSubclassName}
+              onChange={(e) => setFSubclassName(e.target.value)}
+              placeholder="Subclass (optional)"
+              className="sm:col-span-3 rounded-lg bg-black/60 border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-100"
+            />
+            <select
+              value={fActionType}
+              onChange={(e) => setFActionType(e.target.value as ActionActivation | 'passive' | 'none')}
+              className="sm:col-span-2 rounded-lg bg-black/75 border border-zinc-700 px-2 py-1.5 text-xs text-zinc-100"
+            >
+              <option value="passive">Passive</option>
+              <option value="action">Action</option>
+              <option value="bonus">Bonus Action</option>
+              <option value="reaction">Reaction</option>
+              <option value="special">Special</option>
+            </select>
+            <input
+              type="number"
+              min={1}
+              value={fMaxUses}
+              onChange={(e) => setFMaxUses(e.target.value)}
+              placeholder="Max Uses"
+              className="sm:col-span-2 rounded-lg bg-black/60 border border-zinc-700 px-2 py-1.5 text-xs font-mono-num text-amber-100"
+            />
+            <select
+              value={fRecoverOn}
+              onChange={(e) => setFRecoverOn(e.target.value as ResourceRecovery)}
+              className="sm:col-span-2 rounded-lg bg-black/75 border border-zinc-700 px-2 py-1.5 text-xs text-zinc-100"
+            >
+              <option value="short">Short Rest</option>
+              <option value="long">Long Rest</option>
+              <option value="dawn">Dawn</option>
+              <option value="manual">Manual</option>
+            </select>
+            <input
+              type="text"
+              value={fDice}
+              onChange={(e) => setFDice(e.target.value)}
+              placeholder="Dice (e.g. 2d8)"
+              className="sm:col-span-2 rounded-lg bg-black/60 border border-zinc-700 px-2.5 py-1.5 text-xs font-mono-num text-zinc-100"
+            />
+            <select
+              value={fSaveAb}
+              onChange={(e) => setFSaveAb(e.target.value as AbilityKey | '')}
+              className="sm:col-span-2 rounded-lg bg-black/75 border border-zinc-700 px-2 py-1.5 text-xs text-zinc-100"
+            >
+              <option value="">No Save</option>
+              {ABILITY_DEFINITIONS.map((a) => (
+                <option key={a.key} value={a.key}>
+                  {a.short} Save
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              value={fSaveDc}
+              onChange={(e) => setFSaveDc(e.target.value)}
+              placeholder="Save DC"
+              className="sm:col-span-2 rounded-lg bg-black/60 border border-zinc-700 px-2 py-1.5 text-xs font-mono-num text-zinc-100"
+            />
+            <select
+              value={fMechTarget}
+              onChange={(e) => setFMechTarget(e.target.value as ModifierTarget | '')}
+              className="sm:col-span-4 rounded-lg bg-black/75 border border-violet-500/30 px-2 py-1.5 text-xs text-zinc-100"
+            >
+              <option value="">No Stat Modifier</option>
+              {MOD_TARGET_OPTIONS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  +{m.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              value={fMechValue}
+              onChange={(e) => setFMechValue(e.target.value)}
+              placeholder="+/- Val"
+              className="sm:col-span-2 rounded-lg bg-black/60 border border-violet-500/30 px-2 py-1.5 text-xs font-mono-num text-violet-100"
             />
             <textarea
-              rows={2}
+              rows={3}
               value={fDesc}
               onChange={(e) => setFDesc(e.target.value)}
               placeholder="Rules, triggers, narrative flavor, or mechanical effects..."
@@ -185,7 +398,10 @@ export function FeaturesLorePanel({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => setShowAdd(false)}
+                  onClick={() => {
+                    resetForm();
+                    setShowAdd(false);
+                  }}
                   className="text-xs text-zinc-400 px-2"
                 >
                   Cancel
@@ -194,7 +410,7 @@ export function FeaturesLorePanel({
                   type="submit"
                   className="px-3 py-1.5 rounded-lg bg-amber-500 text-black text-xs font-bold"
                 >
-                  Save Feature
+                  {editingId ? 'Update Feature' : 'Save Feature'}
                 </button>
               </div>
             </div>
@@ -245,6 +461,16 @@ export function FeaturesLorePanel({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
+                      {canEditCustomFeatures && (
+                        <button
+                          type="button"
+                          onClick={() => startEditingFeature(feat)}
+                          className="p-1.5 text-zinc-400 hover:text-amber-200"
+                          title={isFa ? 'ویرایش' : 'Edit feature'}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {isDm && (
                         <button
                           type="button"

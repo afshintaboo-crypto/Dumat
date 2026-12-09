@@ -5,6 +5,7 @@ import {
   Backpack,
   BookOpen,
   Brain,
+  Calculator,
   CheckCircle2,
   Crown,
   Dices,
@@ -17,6 +18,7 @@ import {
   HeartPulse,
   History,
   Info,
+  LayoutDashboard,
   Moon,
   Plus,
   RefreshCw,
@@ -37,6 +39,7 @@ import {
 } from 'lucide-react';
 import {
   ABILITY_DEFINITIONS,
+  DEFAULT_DASHBOARD_PREFERENCES,
   EXHAUSTION_2014_EFFECTS,
   SKILL_DEFINITIONS,
   STANDARD_CONDITIONS,
@@ -45,6 +48,7 @@ import {
   computeActionDamageFormula,
   computeCharacterSheet,
   formatSigned,
+  getPermissionsPreset,
   normalizeSheet,
 } from '../engine/rulesEngine';
 import type {
@@ -53,6 +57,7 @@ import type {
   CrestKey,
   HistoryRecord,
   ModifierTarget,
+  PlayerPermissions,
   ProficiencyTier,
   RuleModifier,
   Ruleset,
@@ -64,11 +69,14 @@ import {
   OrnateCard,
   SkillIcon,
 } from './FantasyArt';
+import { ClassFeaturesDashboard } from './sheet/ClassFeaturesDashboard';
 import { CombatActionsPanel } from './sheet/CombatActionsPanel';
 import { CompanionsFormsPanel } from './sheet/CompanionsFormsPanel';
+import { DashboardCustomizeModal } from './sheet/DashboardCustomizeModal';
 import { FeaturesLorePanel } from './sheet/FeaturesLorePanel';
 import { InventoryWealthPanel } from './sheet/InventoryWealthPanel';
 import { SpellsGrimoirePanel } from './sheet/SpellsGrimoirePanel';
+import { StatInspectorModal, type InspectTarget } from './sheet/StatInspectorModal';
 import { SummonsPanel } from './sheet/SummonsPanel';
 import {
   ABILITY_FA,
@@ -80,10 +88,13 @@ import {
 } from '../i18n/dndTerms';
 import { useI18n } from '../i18n/I18nContext';
 import { callCodex } from '../lib/supabase';
+import type { HomebrewEntryRow } from '../types/compendium';
 
 interface CharacterSheetViewProps {
   character: CharacterRecord;
   isDm: boolean;
+  globalPermissions?: PlayerPermissions;
+  homebrewRows?: HomebrewEntryRow[];
   onSave: (
     characterId: string,
     payload: {
@@ -134,6 +145,8 @@ function nextProficiency(current: ProficiencyTier): ProficiencyTier {
 export function CharacterSheetView({
   character,
   isDm,
+  globalPermissions,
+  homebrewRows = [],
   onSave,
   onRollD20,
   onRollExpression,
@@ -141,6 +154,13 @@ export function CharacterSheetView({
   onRestoreHistory,
 }: CharacterSheetViewProps) {
   const { lang, isFa, t, trEntry } = useI18n();
+  const effectivePermissions = useMemo<PlayerPermissions>(
+    () =>
+      isDm
+        ? getPermissionsPreset('advanced')
+        : character.player_permissions ?? globalPermissions ?? getPermissionsPreset('standard'),
+    [isDm, character.player_permissions, globalPermissions],
+  );
   const [sheet, setSheet] = useState<CharacterSheet>(() =>
     normalizeSheet(character.sheet, character.name, character.ruleset),
   );
@@ -148,6 +168,9 @@ export function CharacterSheetView({
   const [ruleset, setRuleset] = useState<Ruleset>(character.ruleset);
   const [activeTab, setActiveTab] = useState<SheetTab>('core');
   const [editStatsMode, setEditStatsMode] = useState<boolean>(false);
+  const [showDashboardCustomize, setShowDashboardCustomize] = useState<boolean>(false);
+  const [inspectTarget, setInspectTarget] = useState<InspectTarget | null>(null);
+  const [undoStack, setUndoStack] = useState<Array<{ sheet: CharacterSheet; summary: string }>>([]);
   const [showAddModifier, setShowAddModifier] = useState<boolean>(false);
   const [saveState, setSaveState] = useState<'synced' | 'saving' | 'dirty' | 'error'>('synced');
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -256,9 +279,13 @@ export function CharacterSheetView({
     updater: (prev: CharacterSheet) => CharacterSheet,
     summary: string,
     immediate = false,
+    recordUndo = true,
   ) {
     setSheet((prev) => {
       const next = updater(prev);
+      if (recordUndo && next !== prev) {
+        setUndoStack((stack) => [...stack.slice(-24), { sheet: prev, summary }]);
+      }
       if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current);
 
       if (immediate) {
@@ -271,6 +298,13 @@ export function CharacterSheetView({
       }
       return next;
     });
+  }
+
+  function handleUndo() {
+    if (undoStack.length === 0) return;
+    const last = undoStack[undoStack.length - 1];
+    setUndoStack((stack) => stack.slice(0, -1));
+    scheduleUpdate(() => last.sheet, `Undo: ${last.summary}`, true, false);
   }
 
   function applyDamageOrHeal(kind: 'damage' | 'heal') {
@@ -547,9 +581,14 @@ export function CharacterSheetView({
                   <CharacterCrest crest={sheet.identity.crest ?? 'd20'} className="w-10 h-10" />
                 </div>
               )}
-              <span className="absolute -bottom-2 -end-2 px-2 py-0.5 rounded-full bg-[#0e1017] border border-amber-400/70 text-[11px] font-mono-num font-bold text-amber-200 shadow">
+              <button
+                type="button"
+                onClick={() => setInspectTarget({ type: 'classes_level' })}
+                title={isFa ? 'ویرایش سطح و کلاس‌ها' : 'Edit Level & Classes'}
+                className="absolute -bottom-2 -end-2 px-2 py-0.5 rounded-full bg-[#0e1017] border border-amber-400/70 hover:border-amber-300 text-[11px] font-mono-num font-bold text-amber-200 shadow transition"
+              >
                 {t('lvlShort', { lvl: computed.effectiveLevel })}
-              </span>
+              </button>
             </div>
 
             <div className="min-w-0">
@@ -587,7 +626,12 @@ export function CharacterSheetView({
                 </button>
               </div>
 
-              <p className="font-lore text-base sm:text-lg text-zinc-300 mt-1">
+              <button
+                type="button"
+                onClick={() => setInspectTarget({ type: 'identity_quick' })}
+                className="font-lore text-base sm:text-lg text-zinc-300 hover:text-amber-100 mt-1 text-start transition"
+                title={isFa ? 'کلیک برای ویرایش نژاد، کلاس و پیشینه' : 'Click to edit race, background & XP'}
+              >
                 {translateShortField(sheet.identity.race, lang)} •{' '}
                 {translateShortField(sheet.identity.classSummary, lang)}
                 {sheet.identity.subclass
@@ -597,7 +641,7 @@ export function CharacterSheetView({
                 <span className="text-amber-200/80">
                   {translateShortField(sheet.identity.background, lang)}
                 </span>
-              </p>
+              </button>
 
               <div className="flex flex-wrap items-center gap-3 mt-2 text-xs">
                 {saveState === 'synced' && (
@@ -649,15 +693,27 @@ export function CharacterSheetView({
               {editStatsMode ? (
                 <>
                   <Wrench className="w-3.5 h-3.5 text-amber-300" />
-                  {t('editStatsMode')}
+                  {isFa ? 'حالت ویرایش' : 'Edit Mode'}
                 </>
               ) : (
                 <>
                   <Eye className="w-3.5 h-3.5 text-sky-300" />
-                  {t('playMode')}
+                  {isFa ? 'حالت بازی' : 'Gameplay Mode'}
                 </>
               )}
             </button>
+
+            {(isDm || effectivePermissions.canCustomizeDashboard) && (
+              <button
+                type="button"
+                onClick={() => setShowDashboardCustomize(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border bg-black/40 border-amber-500/25 text-zinc-200 hover:border-amber-400/60 transition"
+                title={isFa ? 'شخصی‌سازی داشبورد' : 'Customize Dashboard'}
+              >
+                <LayoutDashboard className="w-3.5 h-3.5 text-amber-300" />
+                <span className="hidden sm:inline">{isFa ? 'چیدمان' : 'Layout'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -724,6 +780,18 @@ export function CharacterSheetView({
               <Sliders className="w-3.5 h-3.5 text-violet-300" />
               {isDm ? t('dmOverrides') : t('overrides')}
             </button>
+
+            {undoStack.length > 0 && (
+              <button
+                type="button"
+                onClick={handleUndo}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border bg-amber-500/15 hover:bg-amber-500/25 border-amber-400/45 text-amber-200 transition"
+                title={undoStack[undoStack.length - 1]?.summary}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {isFa ? `واگرد (${undoStack.length})` : `Undo (${undoStack.length})`}
+              </button>
+            )}
 
             {isDm && onLoadHistory && (
               <button
@@ -1019,12 +1087,15 @@ export function CharacterSheetView({
               </span>
             )}
           </div>
-          <div
-            className="mt-2 font-mono-num text-3xl font-bold text-amber-100"
+          <button
+            type="button"
+            onClick={() => setInspectTarget({ type: 'ac' })}
+            className="mt-2 text-start font-mono-num text-3xl font-bold text-amber-100 hover:text-amber-300 transition flex items-baseline gap-2"
             title={computed.ac.breakdown.join(' | ')}
           >
-            {computed.ac.total}
-          </div>
+            <span>{computed.ac.total}</span>
+            <Calculator className="w-3.5 h-3.5 text-zinc-500" />
+          </button>
           <p className="text-[11px] text-zinc-400 truncate mt-1">
             {localizeAcBreakdown(computed.ac.breakdown)}
           </p>
@@ -1035,11 +1106,21 @@ export function CharacterSheetView({
             <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-amber-200/90">
               <Zap className="w-4 h-4 text-emerald-300" /> {t('initiative')}
             </span>
-            {sheet.combat.initiativeAdvantage && (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
-                {t('advShort')}
-              </span>
-            )}
+            <div className="flex items-center gap-1">
+              {sheet.combat.initiativeAdvantage && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
+                  {t('advShort')}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setInspectTarget({ type: 'initiative' })}
+                className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-amber-200"
+                title={isFa ? 'جزئیات و ویرایش' : 'Inspect / Edit'}
+              >
+                <Calculator className="w-3 h-3" />
+              </button>
+            </div>
           </div>
           <button
             type="button"
@@ -1063,18 +1144,25 @@ export function CharacterSheetView({
               <Footprints className="w-4 h-4 text-amber-300" /> {t('speed')}
             </span>
           </div>
-          <div className="mt-2 font-mono-num text-3xl font-bold text-amber-100">
-            {computed.speed.total}{' '}
-            <span className="text-sm font-sans text-zinc-400">{isFa ? 'فوت' : 'ft'}</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setInspectTarget({ type: 'speed' })}
+            className="mt-2 text-start font-mono-num text-3xl font-bold text-amber-100 hover:text-amber-300 transition flex items-baseline gap-2"
+          >
+            <span>
+              {computed.speed.total}{' '}
+              <span className="text-sm font-sans text-zinc-400">{isFa ? 'فوت' : 'ft'}</span>
+            </span>
+            <Calculator className="w-3.5 h-3.5 text-zinc-500" />
+          </button>
           <p className="text-[11px] text-zinc-400 truncate mt-1">
             {[
               `${isFa ? 'پیاده' : 'Walk'} ${computed.speed.total}`,
-              sheet.combat.speedFly ? `${isFa ? 'پرواز' : 'Fly'} ${sheet.combat.speedFly}` : '',
+              sheet.combat.speedFly ? `${isFa ? 'پرواز' : 'Fly'} ${computed.speedFly.total}` : '',
               sheet.combat.speedClimb
-                ? `${isFa ? 'صعود' : 'Climb'} ${sheet.combat.speedClimb}`
+                ? `${isFa ? 'صعود' : 'Climb'} ${computed.speedClimb.total}`
                 : '',
-              sheet.combat.speedSwim ? `${isFa ? 'شنا' : 'Swim'} ${sheet.combat.speedSwim}` : '',
+              sheet.combat.speedSwim ? `${isFa ? 'شنا' : 'Swim'} ${computed.speedSwim.total}` : '',
             ]
               .filter(Boolean)
               .join(' • ')}
@@ -1087,9 +1175,14 @@ export function CharacterSheetView({
               <Award className="w-4 h-4 text-violet-300" /> {t('proficiency')}
             </span>
           </div>
-          <div className="mt-2 font-mono-num text-3xl font-bold text-violet-200">
-            {formatSigned(computed.proficiencyBonus.total)}
-          </div>
+          <button
+            type="button"
+            onClick={() => setInspectTarget({ type: 'proficiency' })}
+            className="mt-2 text-start font-mono-num text-3xl font-bold text-violet-200 hover:text-violet-100 transition flex items-baseline gap-2"
+          >
+            <span>{formatSigned(computed.proficiencyBonus.total)}</span>
+            <Calculator className="w-3.5 h-3.5 text-zinc-500" />
+          </button>
           <p className="text-[11px] text-zinc-400 truncate mt-1">
             {t('levelBonus', { lvl: computed.effectiveLevel })}
           </p>
@@ -1148,9 +1241,14 @@ export function CharacterSheetView({
                 }
                 className="w-20 rounded-lg bg-black/50 border border-amber-500/25 px-2 py-1 font-mono-num text-2xl font-bold text-amber-100 focus:outline-none focus:border-amber-400"
               />
-              <span className="text-zinc-400 font-mono-num text-lg">
+              <button
+                type="button"
+                onClick={() => setInspectTarget({ type: 'hp_max' })}
+                className="text-zinc-400 hover:text-emerald-200 font-mono-num text-lg transition"
+                title={isFa ? 'ویرایش حداکثر جان و تاس جان' : 'Inspect / Edit Max HP & Hit Dice'}
+              >
                 / {computed.hpMax.total}
-              </span>
+              </button>
               {sheet.combat.hpTemp > 0 && (
                 <span className="ms-1 px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 font-mono-num text-xs">
                   +{sheet.combat.hpTemp}
@@ -1319,23 +1417,58 @@ export function CharacterSheetView({
           {hasSpellcasting && (
             <div className="inline-flex items-center gap-1.5 rounded-lg bg-violet-950/40 border border-violet-400/35 px-2.5 py-1 text-xs">
               <Wand2 className="w-3.5 h-3.5 text-violet-300" />
-              <span className="text-zinc-300">
+              <button
+                type="button"
+                onClick={() => setInspectTarget({ type: 'spell_dc' })}
+                className="text-zinc-300 hover:text-amber-100 transition"
+                title={computed.spellSaveDc.breakdown.join(' | ')}
+              >
                 {t('spellDcShort')}:{' '}
                 <strong className="font-mono-num text-amber-200">{computed.spellSaveDc.total}</strong>
-              </span>
+              </button>
               <span className="text-zinc-600">•</span>
               <button
                 type="button"
                 onClick={() => onRollD20(t('spellAtkShort'), computed.spellAttack.total)}
                 className="inline-flex items-center gap-1 text-violet-200 hover:text-amber-200 font-semibold transition"
+                title={computed.spellAttack.breakdown.join(' | ')}
               >
                 {t('spellAtkShort')}:{' '}
                 <span className="font-mono-num font-bold text-emerald-300">
                   {formatSigned(computed.spellAttack.total)}
                 </span>
               </button>
+              <button
+                type="button"
+                onClick={() => setInspectTarget({ type: 'spell_attack' })}
+                className="p-0.5 text-zinc-400 hover:text-amber-200"
+                title={isFa ? 'جزئیات حمله جادویی' : 'Inspect Spell Attack'}
+              >
+                <Calculator className="w-3 h-3" />
+              </button>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => setInspectTarget({ type: 'defenses' })}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-black/50 hover:bg-white/10 border border-amber-500/20 px-2.5 py-1 text-xs text-zinc-300 hover:text-amber-100 transition"
+          >
+            <Shield className="w-3.5 h-3.5 text-emerald-300" />
+            <span>
+              {sheet.combat.resistances || sheet.combat.damageImmunities || sheet.combat.damageVulnerabilities
+                ? [
+                    sheet.combat.resistances ? `Res: ${sheet.combat.resistances}` : '',
+                    sheet.combat.damageImmunities ? `Imm: ${sheet.combat.damageImmunities}` : '',
+                    sheet.combat.damageVulnerabilities ? `Vuln: ${sheet.combat.damageVulnerabilities}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')
+                : isFa
+                  ? 'مقاومت‌ها و مصونیت‌ها'
+                  : 'Resistances / Immunities'}
+            </span>
+          </button>
 
           {showSummonsTab && (
             <button
@@ -1668,6 +1801,37 @@ export function CharacterSheetView({
         </OrnateCard>
       )}
 
+      {/* MOBILE STICKY HP BAR */}
+      <div className="md:hidden sticky top-[62px] z-20 rounded-xl bg-[#0e1017]/95 backdrop-blur-md border border-emerald-500/35 px-3 py-2 flex items-center justify-between gap-2 shadow-lg">
+        <div className="flex items-center gap-2 text-xs">
+          <HeartPulse className="w-4 h-4 text-emerald-300 shrink-0" />
+          <span className="font-mono-num font-bold text-amber-100 text-sm">
+            {sheet.combat.hpCurrent} / {computed.hpMax.total}
+          </span>
+          {sheet.combat.hpTemp > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 font-mono-num text-[11px]">
+              +{sheet.combat.hpTemp}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => applyDamageOrHeal('damage')}
+            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-rose-600/35 border border-rose-500/50 text-rose-100 text-xs font-semibold"
+          >
+            -{hpDelta}
+          </button>
+          <button
+            type="button"
+            onClick={() => applyDamageOrHeal('heal')}
+            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-emerald-600/35 border border-emerald-500/50 text-emerald-100 text-xs font-semibold"
+          >
+            +{hpDelta}
+          </button>
+        </div>
+      </div>
+
       {/* ORNATE GRIMOIRE TAB BAR (horizontally scrollable on mobile, wraps on desktop) */}
       <div className="flex flex-col gap-2">
         <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 border-b border-amber-500/20 pb-2 overflow-x-auto no-scrollbar">
@@ -1704,10 +1868,26 @@ export function CharacterSheetView({
       </div>
 
       {/* TAB 1: CORE & SKILLS */}
-      {activeTab === 'core' && (
+      {activeTab === 'core' && (() => {
+        const prefs = {
+          ...DEFAULT_DASHBOARD_PREFERENCES,
+          ...(sheet.dashboard ?? {}),
+          sectionOrder:
+            sheet.dashboard?.sectionOrder && sheet.dashboard.sectionOrder.length > 0
+              ? sheet.dashboard.sectionOrder
+              : DEFAULT_DASHBOARD_PREFERENCES.sectionOrder,
+        };
+        const orderOf = (id: string) => {
+          const i = prefs.sectionOrder.indexOf(id);
+          return i === -1 ? 99 : i;
+        };
+        const isHidden = (id: string) => prefs.hiddenSections.includes(id);
+
+        return (
         <div className="flex flex-col gap-4">
           {/* 6 ABILITY SCORES */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+          {!isHidden('abilities') && (
+          <div style={{ order: orderOf('abilities') }} className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
             {ABILITY_DEFINITIONS.map((def) => {
               const raw = sheet.abilities[def.key];
               const comp = computed.abilities[def.key];
@@ -1722,28 +1902,40 @@ export function CharacterSheetView({
                       </span>
                       {abilityShort}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onRollD20(
-                          isFa ? `آزمون ${abilityLabel}` : `${def.label} Check`,
-                          comp.modifier,
-                        )
-                      }
-                      className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/25 text-amber-200 transition"
-                      title={isFa ? `تاس ${abilityLabel}` : `Roll ${def.label} Check`}
-                    >
-                      <Dices className="w-3.5 h-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setInspectTarget({ type: 'ability', key: def.key })}
+                        className="p-1.5 rounded-lg bg-black/40 hover:bg-white/10 border border-zinc-700/70 text-zinc-300 hover:text-amber-200 transition"
+                        title={isFa ? 'جزئیات و ویرایش' : 'Inspect / Edit'}
+                      >
+                        <Calculator className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRollD20(
+                            isFa ? `آزمون ${abilityLabel}` : `${def.label} Check`,
+                            comp.modifier,
+                          )
+                        }
+                        className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/25 text-amber-200 transition"
+                        title={isFa ? `تاس ${abilityLabel}` : `Roll ${def.label} Check`}
+                      >
+                        <Dices className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <button
                     type="button"
                     onClick={() =>
-                      onRollD20(
-                        isFa ? `آزمون ${abilityLabel}` : `${def.label} Check`,
-                        comp.modifier,
-                      )
+                      isDm && editStatsMode
+                        ? setInspectTarget({ type: 'ability', key: def.key })
+                        : onRollD20(
+                            isFa ? `آزمون ${abilityLabel}` : `${def.label} Check`,
+                            comp.modifier,
+                          )
                     }
                     className="text-center py-1.5 rounded-lg hover:bg-white/5 transition"
                     title={comp.breakdown.join(' | ')}
@@ -1845,9 +2037,24 @@ export function CharacterSheetView({
               );
             })}
           </div>
+          )}
+
+          {/* CLASS FEATURES & RESOURCES (INTERACTIVE) */}
+          {!isHidden('features') && (
+          <div style={{ order: orderOf('features') }}>
+            <ClassFeaturesDashboard
+              sheet={sheet}
+              computed={computed}
+              onUpdateSheet={scheduleUpdate}
+              onRollExpression={onRollExpression}
+              onJumpToTab={(tb) => setActiveTab(tb)}
+            />
+          </div>
+          )}
 
           {/* SAVING THROWS + SKILLS + CONDITIONS + MODIFIERS */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {!isHidden('saves_skills') && (
+          <div style={{ order: orderOf('saves_skills') }} className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-5 flex flex-col gap-4">
               <OrnateCard className="p-4">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 mb-3 flex items-center gap-2">
@@ -1901,20 +2108,30 @@ export function CharacterSheetView({
                           </span>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onRollD20(
-                              isFa ? `نجات ${abilityLabel}` : `${def.label} Save`,
-                              comp.total,
-                            )
-                          }
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/25 text-amber-200 font-mono-num text-xs font-bold transition"
-                          title={comp.breakdown.join(' | ')}
-                        >
-                          {formatSigned(comp.total)}
-                          <Dices className="w-3 h-3 opacity-70" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setInspectTarget({ type: 'save', key: def.key })}
+                            className="p-1 rounded text-zinc-500 hover:text-amber-200 transition"
+                            title={isFa ? 'جزئیات و ویرایش' : 'Inspect / Edit'}
+                          >
+                            <Calculator className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRollD20(
+                                isFa ? `نجات ${abilityLabel}` : `${def.label} Save`,
+                                comp.total,
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/25 text-amber-200 font-mono-num text-xs font-bold transition"
+                            title={comp.breakdown.join(' | ')}
+                          >
+                            {formatSigned(comp.total)}
+                            <Dices className="w-3 h-3 opacity-70" />
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -1923,30 +2140,42 @@ export function CharacterSheetView({
                 <div className="gold-divider my-3" />
 
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-lg bg-black/40 border border-amber-500/15 p-2">
+                  <button
+                    type="button"
+                    onClick={() => setInspectTarget({ type: 'passive_perception' })}
+                    className="rounded-lg bg-black/40 hover:bg-black/60 border border-amber-500/15 hover:border-amber-400/40 p-2 transition"
+                  >
                     <div className="text-[10px] uppercase tracking-wider text-zinc-400">
                       {t('passivePerception')}
                     </div>
                     <div className="font-mono-num text-lg font-bold text-amber-100">
                       {computed.passives.perception}
                     </div>
-                  </div>
-                  <div className="rounded-lg bg-black/40 border border-amber-500/15 p-2">
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectTarget({ type: 'passive_investigation' })}
+                    className="rounded-lg bg-black/40 hover:bg-black/60 border border-amber-500/15 hover:border-amber-400/40 p-2 transition"
+                  >
                     <div className="text-[10px] uppercase tracking-wider text-zinc-400">
                       {t('passiveInvestigation')}
                     </div>
                     <div className="font-mono-num text-lg font-bold text-amber-100">
                       {computed.passives.investigation}
                     </div>
-                  </div>
-                  <div className="rounded-lg bg-black/40 border border-amber-500/15 p-2">
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspectTarget({ type: 'passive_insight' })}
+                    className="rounded-lg bg-black/40 hover:bg-black/60 border border-amber-500/15 hover:border-amber-400/40 p-2 transition"
+                  >
                     <div className="text-[10px] uppercase tracking-wider text-zinc-400">
                       {t('passiveInsight')}
                     </div>
                     <div className="font-mono-num text-lg font-bold text-amber-100">
                       {computed.passives.insight}
                     </div>
-                  </div>
+                  </button>
                 </div>
               </OrnateCard>
 
@@ -2275,25 +2504,37 @@ export function CharacterSheetView({
                         </span>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onRollD20(`${skillName} (${abilShort.toUpperCase()})`, sk.total)
-                        }
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/25 text-amber-200 font-mono-num text-xs font-bold shrink-0 transition"
-                        title={sk.breakdown.join(' | ')}
-                      >
-                        {formatSigned(sk.total)}
-                        <Dices className="w-3 h-3 opacity-70" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setInspectTarget({ type: 'skill', id: def.id })}
+                          className="p-1 rounded text-zinc-500 hover:text-amber-200 transition"
+                          title={isFa ? 'جزئیات و ویرایش' : 'Inspect / Edit'}
+                        >
+                          <Calculator className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRollD20(`${skillName} (${abilShort.toUpperCase()})`, sk.total)
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/25 text-amber-200 font-mono-num text-xs font-bold shrink-0 transition"
+                          title={sk.breakdown.join(' | ')}
+                        >
+                          {formatSigned(sk.total)}
+                          <Dices className="w-3 h-3 opacity-70" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
               </div>
             </OrnateCard>
           </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {/* TAB 2: COMBAT & RESOURCES */}
       {activeTab === 'combat' && (
@@ -2311,6 +2552,9 @@ export function CharacterSheetView({
         <SpellsGrimoirePanel
           sheet={sheet}
           computed={computed}
+          isDm={isDm}
+          canEditSpells={isDm || effectivePermissions.canEditSpells}
+          homebrewRows={homebrewRows}
           onUpdateSheet={scheduleUpdate}
           onRollD20={onRollD20}
           onRollExpression={onRollExpression}
@@ -2331,6 +2575,7 @@ export function CharacterSheetView({
         <FeaturesLorePanel
           sheet={sheet}
           isDm={isDm}
+          canEditCustomFeatures={isDm || effectivePermissions.canEditCustomFeatures}
           dmNotes={dmNotes}
           onUpdateDmNotes={(nextNotes) => {
             setDmNotes(nextNotes);
@@ -2366,6 +2611,28 @@ export function CharacterSheetView({
           onUpdateSheet={scheduleUpdate}
           onRollD20={onRollD20}
           onRollExpression={onRollExpression}
+        />
+      )}
+
+      {inspectTarget && (
+        <StatInspectorModal
+          target={inspectTarget}
+          sheet={sheet}
+          computed={computed}
+          canEdit={isDm || editStatsMode}
+          canEditAbilities={isDm || effectivePermissions.canEditAbilities}
+          canEditLevels={isDm || effectivePermissions.canEditLevelsAndClasses}
+          canEditOverrides={isDm || effectivePermissions.canEditStatOverrides}
+          onUpdateSheet={scheduleUpdate}
+          onClose={() => setInspectTarget(null)}
+        />
+      )}
+
+      {showDashboardCustomize && (
+        <DashboardCustomizeModal
+          sheet={sheet}
+          onUpdateSheet={scheduleUpdate}
+          onClose={() => setShowDashboardCustomize(false)}
         />
       )}
 

@@ -26,12 +26,15 @@ const CompendiumVault = lazy(() =>
 import { rollD20, rollDiceExpression } from './engine/dice';
 import { useI18n } from './i18n/I18nContext';
 import { callCodex, subscribeToCodexSync, tokenStore } from './lib/supabase';
+import { getPermissionsPreset } from './engine/rulesEngine';
 import type {
+  ChangeRequestRecord,
   CharacterRecord,
   CharacterSheet,
   DiceRollRecord,
   HistoryRecord,
   PlayerDeviceRecord,
+  PlayerPermissions,
   PlayerRecord,
   RollMode,
   Ruleset,
@@ -54,6 +57,8 @@ interface PlayerStatusResponse {
   rolls?: DiceRollRecord[];
   homebrew?: HomebrewEntryRow[];
   notifications?: PlayerNotificationRow[];
+  globalPermissions?: PlayerPermissions;
+  changeRequests?: ChangeRequestRecord[];
 }
 
 interface DmDashboardResponse {
@@ -62,6 +67,8 @@ interface DmDashboardResponse {
   characters: CharacterRecord[];
   rolls: DiceRollRecord[];
   homebrew?: HomebrewEntryRow[];
+  globalPermissions?: PlayerPermissions;
+  changeRequests?: ChangeRequestRecord[];
 }
 
 export function App() {
@@ -100,6 +107,10 @@ export function App() {
   const [mobileDiceOpen, setMobileDiceOpen] = useState(false);
   const [homebrewRows, setHomebrewRows] = useState<HomebrewEntryRow[]>([]);
   const [notifications, setNotifications] = useState<PlayerNotificationRow[]>([]);
+  const [globalPermissions, setGlobalPermissions] = useState<PlayerPermissions>(() =>
+    getPermissionsPreset('standard'),
+  );
+  const [changeRequests, setChangeRequests] = useState<ChangeRequestRecord[]>([]);
 
   const refreshPlayer = useCallback(async () => {
     if (!tokenStore.getDeviceToken()) {
@@ -118,6 +129,8 @@ export function App() {
       setRolls(data.rolls ?? []);
       setHomebrewRows(data.homebrew ?? []);
       setNotifications(data.notifications ?? []);
+      if (data.globalPermissions) setGlobalPermissions(data.globalPermissions);
+      setChangeRequests(data.changeRequests ?? []);
       setSelectedCharacterId((prev) =>
         prev && nextChars.some((c) => c.id === prev) ? prev : (nextChars[0]?.id ?? null),
       );
@@ -140,6 +153,8 @@ export function App() {
       setCharacters(data.characters);
       setRolls(data.rolls);
       setHomebrewRows(data.homebrew ?? []);
+      if (data.globalPermissions) setGlobalPermissions(data.globalPermissions);
+      setChangeRequests(data.changeRequests ?? []);
       setSelectedCharacterId((prev) =>
         prev && data.characters.some((c) => c.id === prev)
           ? prev
@@ -230,7 +245,10 @@ export function App() {
       summary: string;
     },
   ) {
-    const res = await callCodex<{ character: CharacterRecord }>(
+    const res = await callCodex<{
+      character: CharacterRecord;
+      approvalRequired?: boolean;
+    }>(
       'character.update',
       {
         characterId,
@@ -245,6 +263,14 @@ export function App() {
         useDeviceToken: viewMode !== 'dm',
       },
     );
+    if (res.approvalRequired) {
+      await refreshPlayer();
+      throw new Error(
+        lang === 'fa'
+          ? 'تغییر برای تایید استاد بازی (DM) ارسال شد.'
+          : 'Submitted to the Dungeon Master for approval.',
+      );
+    }
     setCharacters((prev) =>
       prev.map((c) => (c.id === res.character.id ? res.character : c)),
     );
@@ -586,6 +612,8 @@ export function App() {
               devices={dmDevices}
               characters={characters}
               selectedCharacterId={selectedCharacterId}
+              globalPermissions={globalPermissions}
+              changeRequests={changeRequests}
               onSelectCharacter={setSelectedCharacterId}
               onApproveDevice={async (deviceId, status) => {
                 await callCodex(
@@ -620,6 +648,30 @@ export function App() {
                 );
                 await refreshDm();
               }}
+              onSaveGlobalPermissions={async (perms) => {
+                const res = await callCodex<{ permissions: PlayerPermissions }>(
+                  'dm.saveGlobalPermissions',
+                  { permissions: perms },
+                  { useDmToken: true, useDeviceToken: false },
+                );
+                setGlobalPermissions(res.permissions);
+              }}
+              onSetCharacterPermissions={async (characterId, perms) => {
+                await callCodex(
+                  'dm.setCharacterPermissions',
+                  { characterId, permissions: perms },
+                  { useDmToken: true, useDeviceToken: false },
+                );
+                await refreshDm();
+              }}
+              onReviewChangeRequest={async (requestId, decision) => {
+                await callCodex(
+                  'dm.reviewChangeRequest',
+                  { requestId, decision },
+                  { useDmToken: true, useDeviceToken: false },
+                );
+                await refreshDm();
+              }}
               onExportBackup={handleExportBackup}
               onRefreshDm={refreshDm}
               onLogout={handleDmLogout}
@@ -631,6 +683,7 @@ export function App() {
                   <CharacterSheetView
                     character={selectedCharacter}
                     isDm={true}
+                    homebrewRows={homebrewRows}
                     onSave={handleSaveCharacter}
                     onRollD20={handleRollD20}
                     onRollExpression={(expr, label) => handleRollExpression(expr, label, false)}
@@ -722,6 +775,8 @@ export function App() {
                   <CharacterSheetView
                     character={selectedCharacter}
                     isDm={false}
+                    globalPermissions={globalPermissions}
+                    homebrewRows={homebrewRows}
                     onSave={handleSaveCharacter}
                     onRollD20={handleRollD20}
                     onRollExpression={(expr, label) => handleRollExpression(expr, label, false)}

@@ -136,13 +136,18 @@ export const RARITY_FA: Record<string, string> = {
 
 export const FEATURE_KIND_FA: Record<FeatureKind, string> = {
   class: 'ویژگی کلاس',
+  subclass: 'ویژگی زیرکلاس',
   race: 'نژاد / گونه',
+  background: 'پیشینه',
   feat: 'استعداد (Feat)',
+  passive: 'توانایی غیرفعال',
+  custom: 'توانایی سفارشی',
   blessing: 'برکت الهی',
   patron: 'قدرت حامی',
   primordial: 'قدرت نخستین',
   curse: 'نفرین',
   injury: 'جراحت دائمی',
+  transformation: 'دگرگونی',
   hidden: 'قدرت پنهان',
 };
 

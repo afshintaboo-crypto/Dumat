@@ -17,11 +17,16 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  ChangeRequestRecord,
   CharacterRecord,
+  PermissionPreset,
   PlayerDeviceRecord,
+  PlayerPermissions,
   PlayerRecord,
   Ruleset,
+  SignificantChangeType,
 } from '../types/codex';
+import { getPermissionsPreset } from '../engine/rulesEngine';
 import { CharacterCrest, OrnateCard } from './FantasyArt';
 import { DmCodexImportCard } from './DmCodexImportCard';
 import { useI18n } from '../i18n/I18nContext';
@@ -124,6 +129,8 @@ interface DmDashboardProps {
   devices: PlayerDeviceRecord[];
   characters: CharacterRecord[];
   selectedCharacterId: string | null;
+  globalPermissions: PlayerPermissions;
+  changeRequests: ChangeRequestRecord[];
   onSelectCharacter: (id: string) => void;
   onApproveDevice: (deviceId: string, status: 'approved' | 'revoked') => Promise<void>;
   onCreateCharacter: (payload: {
@@ -133,6 +140,9 @@ interface DmDashboardProps {
   }) => Promise<void>;
   onAssignCharacter: (characterId: string, playerId: string | null) => Promise<void>;
   onDeleteCharacter: (characterId: string) => Promise<void>;
+  onSaveGlobalPermissions: (perms: PlayerPermissions) => Promise<void>;
+  onSetCharacterPermissions: (characterId: string, perms: PlayerPermissions | null) => Promise<void>;
+  onReviewChangeRequest: (requestId: string, decision: 'approved' | 'rejected') => Promise<void>;
   onExportBackup: () => Promise<void>;
   onRefreshDm: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -143,11 +153,16 @@ export function DmCommandBar({
   devices,
   characters,
   selectedCharacterId,
+  globalPermissions,
+  changeRequests,
   onSelectCharacter,
   onApproveDevice,
   onCreateCharacter,
   onAssignCharacter,
   onDeleteCharacter,
+  onSaveGlobalPermissions,
+  onSetCharacterPermissions,
+  onReviewChangeRequest,
   onExportBackup,
   onRefreshDm,
   onLogout,
@@ -158,6 +173,7 @@ export function DmCommandBar({
   const [newPlayerId, setNewPlayerId] = useState('');
   const [creating, setCreating] = useState(false);
   const [showImporter, setShowImporter] = useState(false);
+  const [showPermissions, setShowPermissions] = useState(false);
 
   const pendingDevices = devices.filter((d) => d.status === 'pending');
   const activeDevices = devices.filter((d) => d.status === 'approved');
@@ -195,6 +211,23 @@ export function DmCommandBar({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPermissions((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                showPermissions
+                  ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                  : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-400/35 text-amber-200'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {isFa ? 'مجوزهای بازیکنان' : 'Player Permissions'}
+              {changeRequests.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                  {changeRequests.length}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => setShowImporter((v) => !v)}
@@ -425,6 +458,181 @@ export function DmCommandBar({
             </div>
           </div>
         </div>
+
+        {showPermissions && (
+          <div className="mt-4 pt-4 border-t border-amber-500/20 flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-display font-bold uppercase tracking-wider text-amber-200">
+                  {isFa ? 'تنظیمات دسترسی بازیکنان' : 'Global Player Permissions'}
+                </h3>
+                <p className="text-[11px] text-zinc-400">
+                  {isFa
+                    ? 'الگوی پیش‌فرض برای تمام بازیکنان (یا شخصی‌سازی برای هر شخصیت)'
+                    : 'Default preset for all players (can be overridden per character below).'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(['standard', 'advanced', 'restricted'] as PermissionPreset[]).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => void onSaveGlobalPermissions(getPermissionsPreset(preset))}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-semibold capitalize transition ${
+                      globalPermissions.preset === preset
+                        ? 'bg-amber-500 text-black border-amber-300 font-bold'
+                        : 'bg-black/50 border-zinc-700 text-zinc-300 hover:border-amber-400/50'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              {(
+                [
+                  ['canEditAbilities', isFa ? 'ویرایش امتیازهای اصلی' : 'Edit Ability Scores'],
+                  ['canEditLevelsAndClasses', isFa ? 'ویرایش سطح و کلاس' : 'Edit Levels & Classes'],
+                  ['canEditIdentity', isFa ? 'ویرایش نژاد و زیرکلاس' : 'Edit Race & Subclass'],
+                  ['canEditStatOverrides', isFa ? 'بازنویسی آمار و Max HP' : 'Stat & Max HP Overrides'],
+                  ['canEditCustomFeatures', isFa ? 'ویرایش توانایی‌های سفارشی' : 'Custom Features'],
+                  ['canEditInventory', isFa ? 'مدیریت تجهیزات' : 'Inventory & Items'],
+                  ['canEditSpells', isFa ? 'مدیریت جادوها' : 'Spells & Spellbook'],
+                  ['canEditNotesAndPortrait', isFa ? 'یادداشت و تصویر چهره' : 'Notes & Portrait'],
+                ] as Array<[keyof PlayerPermissions, string]>
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-center gap-2 rounded-lg bg-black/45 border border-zinc-800 px-2.5 py-2 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(globalPermissions[key])}
+                    onChange={(e) =>
+                      void onSaveGlobalPermissions({
+                        ...globalPermissions,
+                        preset: 'custom',
+                        [key]: e.target.checked,
+                      })
+                    }
+                  />
+                  <span className="text-zinc-200">{label}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+              <span className="font-semibold text-amber-200">
+                {isFa ? 'نیازمند تایید DM:' : 'Require DM Approval For:'}
+              </span>
+              {(
+                [
+                  ['ability_scores', 'Ability Scores'],
+                  ['class_levels', 'Class Levels'],
+                  ['race_or_subclass', 'Race / Subclass'],
+                  ['max_hp_override', 'Max HP'],
+                  ['stat_overrides', 'Stat Overrides'],
+                  ['custom_features', 'Custom Features'],
+                ] as Array<[SignificantChangeType, string]>
+              ).map(([reqKey, reqLabel]) => {
+                const active = globalPermissions.requireApprovalFor.includes(reqKey);
+                return (
+                  <button
+                    key={reqKey}
+                    type="button"
+                    onClick={() => {
+                      const nextList = active
+                        ? globalPermissions.requireApprovalFor.filter((x) => x !== reqKey)
+                        : [...globalPermissions.requireApprovalFor, reqKey];
+                      void onSaveGlobalPermissions({
+                        ...globalPermissions,
+                        preset: 'custom',
+                        requireApprovalFor: nextList,
+                      });
+                    }}
+                    className={`px-2 py-0.5 rounded border transition ${
+                      active
+                        ? 'bg-violet-500/25 border-violet-400 text-violet-100'
+                        : 'bg-black/40 border-zinc-800 text-zinc-500'
+                    }`}
+                  >
+                    {reqLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Per-character override */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {characters.map((c) => (
+                <div
+                  key={`perm-${c.id}`}
+                  className="rounded-lg bg-black/40 border border-amber-500/15 px-2.5 py-2 flex items-center justify-between gap-2 text-xs"
+                >
+                  <span className="text-amber-100 truncate font-medium">{c.name}</span>
+                  <select
+                    value={c.player_permissions?.preset ?? 'inherit'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      void onSetCharacterPermissions(
+                        c.id,
+                        val === 'inherit' ? null : getPermissionsPreset(val as PermissionPreset),
+                      );
+                    }}
+                    className="rounded bg-black/70 border border-zinc-700 px-1.5 py-1 text-[11px] text-zinc-200"
+                  >
+                    <option value="inherit">{isFa ? 'پیش‌فرض' : 'Global'}</option>
+                    <option value="standard">Standard</option>
+                    <option value="advanced">Advanced</option>
+                    <option value="restricted">Restricted</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+
+            {/* Pending Approvals */}
+            {changeRequests.length > 0 && (
+              <div className="rounded-xl bg-amber-950/25 border border-amber-400/40 p-3 flex flex-col gap-2">
+                <span className="text-xs font-display font-bold uppercase tracking-wider text-amber-200">
+                  {isFa ? 'درخواست‌های در انتظار تایید' : 'Pending Player Change Requests'}
+                </span>
+                {changeRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-black/50 border border-amber-500/20 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-amber-100">
+                        {req.character_name} ({req.player_name}) — {req.summary}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">
+                        {req.change_type} • {new Date(req.created_at).toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void onReviewChangeRequest(req.id, 'approved')}
+                        className="px-2.5 py-1 rounded bg-emerald-600/35 hover:bg-emerald-600/55 border border-emerald-400/50 text-emerald-100 font-semibold"
+                      >
+                        {isFa ? 'تایید' : 'Approve'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onReviewChangeRequest(req.id, 'rejected')}
+                        className="px-2.5 py-1 rounded bg-rose-600/30 hover:bg-rose-600/50 border border-rose-400/50 text-rose-100 font-semibold"
+                      >
+                        {isFa ? 'رد' : 'Decline'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {showImporter && (
           <DmCodexImportCard

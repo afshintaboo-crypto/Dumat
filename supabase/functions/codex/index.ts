@@ -44,6 +44,112 @@ function decodeBase64Bytes(base64: string): Uint8Array {
   return bytes;
 }
 
+const DEFAULT_STANDARD_PERMISSIONS = {
+  preset: 'standard',
+  canEditAbilities: false,
+  canEditLevelsAndClasses: false,
+  canEditIdentity: true,
+  canEditProficiencies: false,
+  canEditStatOverrides: false,
+  canEditCustomFeatures: true,
+  canEditInventory: true,
+  canEditSpells: true,
+  canEditResourcesAndHp: true,
+  canEditNotesAndPortrait: true,
+  canCustomizeDashboard: true,
+  requireApprovalFor: ['ability_scores', 'class_levels', 'max_hp_override', 'stat_overrides'],
+};
+
+async function getGlobalPlayerPermissions(supabase: ReturnType<typeof createAdminClient>) {
+  const { data } = await supabase
+    .from('campaign_settings')
+    .select('value')
+    .eq('key', 'player_permissions')
+    .maybeSingle();
+  if (data?.value && typeof data.value === 'object') {
+    return { ...DEFAULT_STANDARD_PERMISSIONS, ...(data.value as Record<string, unknown>) };
+  }
+  return DEFAULT_STANDARD_PERMISSIONS;
+}
+
+function checkSignificantPlayerEdits(
+  existingSheet: Record<string, unknown>,
+  nextSheet: Record<string, unknown>,
+  perms: typeof DEFAULT_STANDARD_PERMISSIONS,
+): { blocked: boolean; needsApproval: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  let blocked = false;
+  let needsApproval = false;
+  const reqList = Array.isArray(perms.requireApprovalFor) ? perms.requireApprovalFor : [];
+
+  if (
+    JSON.stringify(existingSheet.abilities ?? null) !== JSON.stringify(nextSheet.abilities ?? null) &&
+    !perms.canEditAbilities
+  ) {
+    reasons.push('ability_scores');
+    if (reqList.includes('ability_scores')) needsApproval = true;
+    else blocked = true;
+  }
+
+  const exId = (existingSheet.identity ?? {}) as Record<string, unknown>;
+  const nxId = (nextSheet.identity ?? {}) as Record<string, unknown>;
+  if (
+    (exId.level !== nxId.level ||
+      JSON.stringify(exId.classes ?? null) !== JSON.stringify(nxId.classes ?? null)) &&
+    !perms.canEditLevelsAndClasses
+  ) {
+    reasons.push('class_levels');
+    if (reqList.includes('class_levels')) needsApproval = true;
+    else blocked = true;
+  }
+
+  if ((exId.race !== nxId.race || exId.subclass !== nxId.subclass) && !perms.canEditIdentity) {
+    reasons.push('race_or_subclass');
+    if (reqList.includes('race_or_subclass')) needsApproval = true;
+    else blocked = true;
+  }
+
+  const exCbt = (existingSheet.combat ?? {}) as Record<string, unknown>;
+  const nxCbt = (nextSheet.combat ?? {}) as Record<string, unknown>;
+  if (
+    (exCbt.hpMaxBase !== nxCbt.hpMaxBase ||
+      exCbt.hpMaxBonus !== nxCbt.hpMaxBonus ||
+      exCbt.hpMaxOverride !== nxCbt.hpMaxOverride) &&
+    !perms.canEditStatOverrides
+  ) {
+    reasons.push('max_hp_override');
+    if (reqList.includes('max_hp_override')) needsApproval = true;
+    else blocked = true;
+  }
+
+  const exSc = (existingSheet.spellcasting ?? {}) as Record<string, unknown>;
+  const nxSc = (nextSheet.spellcasting ?? {}) as Record<string, unknown>;
+  if (
+    (exCbt.acOverride !== nxCbt.acOverride ||
+      exCbt.initiativeOverride !== nxCbt.initiativeOverride ||
+      exCbt.speedOverride !== nxCbt.speedOverride ||
+      exCbt.proficiencyOverride !== nxCbt.proficiencyOverride ||
+      exSc.saveDcOverride !== nxSc.saveDcOverride ||
+      exSc.attackOverride !== nxSc.attackOverride) &&
+    !perms.canEditStatOverrides
+  ) {
+    reasons.push('stat_overrides');
+    if (reqList.includes('stat_overrides')) needsApproval = true;
+    else blocked = true;
+  }
+
+  if (
+    JSON.stringify(existingSheet.features ?? null) !== JSON.stringify(nextSheet.features ?? null) &&
+    !perms.canEditCustomFeatures
+  ) {
+    reasons.push('custom_features');
+    if (reqList.includes('custom_features')) needsApproval = true;
+    else blocked = true;
+  }
+
+  return { blocked, needsApproval, reasons };
+}
+
 const RETIRED_MELLY_REGEX = /undead\s*servant|ashen\s*bond|dust\s*skeleton/i;
 
 function mergeSheetsPreservingProgress(
@@ -340,32 +446,45 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      const [{ data: chars }, { data: rolls }, { data: homebrew }, { data: notifications }] =
-        await Promise.all([
-          supabase
-            .from('characters')
-            .select('*')
-            .eq('player_id', device.playerId)
-            .eq('archived', false)
-            .order('updated_at', { ascending: false }),
-          supabase
-            .from('dice_rolls')
-            .select('*')
-            .eq('is_secret', false)
-            .order('created_at', { ascending: false })
-            .limit(30),
-          supabase
-            .from('homebrew_entries')
-            .select('*')
-            .eq('is_public_to_players', true)
-            .order('updated_at', { ascending: false }),
-          supabase
-            .from('player_notifications')
-            .select('*')
-            .eq('player_id', device.playerId)
-            .order('created_at', { ascending: false })
-            .limit(25),
-        ]);
+      const [
+        { data: chars },
+        { data: rolls },
+        { data: homebrew },
+        { data: notifications },
+        globalPermissions,
+        { data: changeRequests },
+      ] = await Promise.all([
+        supabase
+          .from('characters')
+          .select('*')
+          .eq('player_id', device.playerId)
+          .eq('archived', false)
+          .order('updated_at', { ascending: false }),
+        supabase
+          .from('dice_rolls')
+          .select('*')
+          .eq('is_secret', false)
+          .order('created_at', { ascending: false })
+          .limit(30),
+        supabase
+          .from('homebrew_entries')
+          .select('*')
+          .eq('is_public_to_players', true)
+          .order('updated_at', { ascending: false }),
+        supabase
+          .from('player_notifications')
+          .select('*')
+          .eq('player_id', device.playerId)
+          .order('created_at', { ascending: false })
+          .limit(25),
+        getGlobalPlayerPermissions(supabase),
+        supabase
+          .from('character_change_requests')
+          .select('*')
+          .eq('player_id', device.playerId)
+          .order('created_at', { ascending: false })
+          .limit(15),
+      ]);
 
       return jsonResponse({
         recognized: true,
@@ -376,6 +495,8 @@ Deno.serve(async (req: Request) => {
         rolls: rolls ?? [],
         homebrew: homebrew ?? [],
         notifications: notifications ?? [],
+        globalPermissions,
+        changeRequests: changeRequests ?? [],
       });
     }
 
@@ -394,28 +515,42 @@ Deno.serve(async (req: Request) => {
       }
 
       if (action === 'dm.dashboard') {
-        const [{ data: players }, { data: devices }, { data: characters }, { data: rolls }, { data: homebrew }] =
-          await Promise.all([
-            supabase.from('players').select('*').order('display_name', { ascending: true }),
-            supabase
-              .from('player_devices')
-              .select('id, player_id, device_label, verification_code, status, last_seen_at, approved_at, created_at, players(display_name)')
-              .order('created_at', { ascending: false }),
-            supabase
-              .from('characters')
-              .select('*')
-              .eq('archived', false)
-              .order('updated_at', { ascending: false }),
-            supabase
-              .from('dice_rolls')
-              .select('*')
-              .order('created_at', { ascending: false })
-              .limit(40),
-            supabase
-              .from('homebrew_entries')
-              .select('*')
-              .order('updated_at', { ascending: false }),
-          ]);
+        const [
+          { data: players },
+          { data: devices },
+          { data: characters },
+          { data: rolls },
+          { data: homebrew },
+          globalPermissions,
+          { data: changeRequests },
+        ] = await Promise.all([
+          supabase.from('players').select('*').order('display_name', { ascending: true }),
+          supabase
+            .from('player_devices')
+            .select('id, player_id, device_label, verification_code, status, last_seen_at, approved_at, created_at, players(display_name)')
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('characters')
+            .select('*')
+            .eq('archived', false)
+            .order('updated_at', { ascending: false }),
+          supabase
+            .from('dice_rolls')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(40),
+          supabase
+            .from('homebrew_entries')
+            .select('*')
+            .order('updated_at', { ascending: false }),
+          getGlobalPlayerPermissions(supabase),
+          supabase
+            .from('character_change_requests')
+            .select('*')
+            .eq('status', 'pending')
+            .order('created_at', { ascending: false })
+            .limit(40),
+        ]);
 
         return jsonResponse({
           players: players ?? [],
@@ -423,7 +558,103 @@ Deno.serve(async (req: Request) => {
           characters: characters ?? [],
           rolls: rolls ?? [],
           homebrew: homebrew ?? [],
+          globalPermissions,
+          changeRequests: changeRequests ?? [],
         });
+      }
+
+      if (action === 'dm.saveGlobalPermissions') {
+        const perms = body.permissions && typeof body.permissions === 'object' ? body.permissions : null;
+        if (!perms) return errorResponse('Missing permissions object.', 400);
+        const merged = { ...DEFAULT_STANDARD_PERMISSIONS, ...(perms as Record<string, unknown>) };
+        const { error: permErr } = await supabase
+          .from('campaign_settings')
+          .upsert({ key: 'player_permissions', value: merged });
+        if (permErr) return errorResponse('Failed to save global permissions.', 500);
+        await broadcastSync('settings', 'player_permissions');
+        return jsonResponse({ permissions: merged });
+      }
+
+      if (action === 'dm.setCharacterPermissions') {
+        const characterId = typeof body.characterId === 'string' ? body.characterId : '';
+        if (!characterId) return errorResponse('Missing characterId', 400);
+        const perms = body.permissions && typeof body.permissions === 'object' ? body.permissions : null;
+        const { data: updated, error: updErr } = await supabase
+          .from('characters')
+          .update({ player_permissions: perms })
+          .eq('id', characterId)
+          .select('*')
+          .single();
+        if (updErr || !updated) return errorResponse('Failed to update character permissions.', 500);
+        await broadcastSync('characters', characterId);
+        return jsonResponse({ character: updated });
+      }
+
+      if (action === 'dm.reviewChangeRequest') {
+        const requestId = typeof body.requestId === 'string' ? body.requestId : '';
+        const decision = body.decision === 'approved' || body.decision === 'rejected' ? body.decision : null;
+        const reviewerNote = typeof body.reviewerNote === 'string' ? body.reviewerNote.trim() : '';
+        if (!requestId || !decision) return errorResponse('Invalid requestId or decision.', 400);
+
+        const { data: reqRow } = await supabase
+          .from('character_change_requests')
+          .select('*')
+          .eq('id', requestId)
+          .single();
+        if (!reqRow) return errorResponse('Change request not found.', 404);
+
+        if (decision === 'approved') {
+          const { data: charRow } = await supabase
+            .from('characters')
+            .select('*')
+            .eq('id', reqRow.character_id)
+            .single();
+          if (charRow) {
+            const nextRev = (charRow.revision ?? 1) + 1;
+            const { data: updatedChar } = await supabase
+              .from('characters')
+              .update({ sheet: reqRow.proposed_sheet, revision: nextRev })
+              .eq('id', charRow.id)
+              .select('*')
+              .single();
+            if (updatedChar) {
+              await supabase.from('character_history').insert({
+                character_id: charRow.id,
+                revision: nextRev,
+                actor_role: 'dm',
+                actor_name: 'Dungeon Master',
+                summary: `Approved player change: ${reqRow.summary}`,
+                snapshot: {
+                  name: updatedChar.name,
+                  ruleset: updatedChar.ruleset,
+                  player_id: updatedChar.player_id,
+                  sheet: updatedChar.sheet,
+                },
+              });
+              await broadcastSync('characters', charRow.id);
+            }
+          }
+        }
+
+        await supabase
+          .from('character_change_requests')
+          .update({
+            status: decision,
+            reviewer_note: reviewerNote,
+            reviewed_at: new Date().toISOString(),
+          })
+          .eq('id', requestId);
+
+        await supabase.from('player_notifications').insert({
+          player_id: reqRow.player_id,
+          character_id: reqRow.character_id,
+          character_name: reqRow.character_name,
+          title: decision === 'approved' ? 'Change Approved by DM' : 'Change Declined by DM',
+          message: reviewerNote ? `${reqRow.summary} — ${reviewerNote}` : reqRow.summary,
+          kind: 'grant',
+        });
+        await broadcastSync('notifications', reqRow.player_id);
+        return jsonResponse({ ok: true });
       }
 
       if (action === 'dm.approveDevice') {
@@ -1050,7 +1281,50 @@ Deno.serve(async (req: Request) => {
       let nextSheet =
         body.sheet && typeof body.sheet === 'object' ? (body.sheet as Record<string, unknown>) : existing.sheet;
       if (!dmSession && nextSheet && typeof nextSheet === 'object') {
-        const existingSheet = existing.sheet as Record<string, unknown> | undefined;
+        const existingSheet = (existing.sheet ?? {}) as Record<string, unknown>;
+        const globalPerms = await getGlobalPlayerPermissions(supabase);
+        const charPerms =
+          existing.player_permissions && typeof existing.player_permissions === 'object'
+            ? { ...globalPerms, ...(existing.player_permissions as Record<string, unknown>) }
+            : globalPerms;
+
+        const permCheck = checkSignificantPlayerEdits(existingSheet, nextSheet, charPerms);
+        if (permCheck.blocked) {
+          return errorResponse(
+            `Permission denied for editing: ${permCheck.reasons.join(', ')}. Ask the Dungeon Master to enable Advanced permissions.`,
+            403,
+          );
+        }
+        if (permCheck.needsApproval) {
+          const summary =
+            typeof body.summary === 'string' && body.summary.trim()
+              ? body.summary.trim().slice(0, 120)
+              : `Requested update (${permCheck.reasons.join(', ')})`;
+          const { data: reqCreated, error: reqErr } = await supabase
+            .from('character_change_requests')
+            .insert({
+              character_id: characterId,
+              player_id: playerDevice!.playerId,
+              player_name: playerDevice!.displayName,
+              character_name: existing.name,
+              change_type: permCheck.reasons.join(','),
+              summary,
+              proposed_sheet: nextSheet,
+              status: 'pending',
+            })
+            .select('*')
+            .single();
+          if (reqErr || !reqCreated) {
+            return errorResponse('Failed to submit change request for DM approval.', 500);
+          }
+          await broadcastSync('approvals', reqCreated.id);
+          return jsonResponse({
+            approvalRequired: true,
+            request: reqCreated,
+            character: stripDmOnlyFields(existing),
+          });
+        }
+
         const existingHidden = Array.isArray(existingSheet?.features)
           ? existingSheet.features.filter(
               (f) => f && typeof f === 'object' && (f as { hiddenFromPlayer?: boolean }).hiddenFromPlayer,
