@@ -19,6 +19,8 @@ import type {
   SpellEntry,
 } from '../../types/codex';
 import { OrnateCard } from '../FantasyArt';
+import { ABILITY_FA, translateSchool, translateShortField } from '../../i18n/dndTerms';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface SpellsGrimoirePanelProps {
   sheet: CharacterSheet;
@@ -39,9 +41,13 @@ export function SpellsGrimoirePanel({
   onRollD20,
   onRollExpression,
 }: SpellsGrimoirePanelProps) {
+  const { lang, isFa, t, trEntry } = useI18n();
   const [filterLevel, setFilterLevel] = useState<'all' | 'prepared' | number>('all');
   const [filterClass, setFilterClass] = useState<string>('all');
   const [spellQuery, setSpellQuery] = useState('');
+  const [expandedSpells, setExpandedSpells] = useState<Record<string, boolean>>({});
+  const [upcastLevelMap, setUpcastLevelMap] = useState<Record<string, number>>({});
+  const [castNotice, setCastNotice] = useState<string | null>(null);
   const [showAddSpell, setShowAddSpell] = useState(false);
   const [spName, setSpName] = useState('');
   const [spLevel, setSpLevel] = useState('1');
@@ -93,7 +99,21 @@ export function SpellsGrimoirePanel({
     setShowAddSpell(false);
   }
 
-  function handleCastSpell(spell: SpellEntry, usePact = false) {
+  function showNotice(msg: string) {
+    setCastNotice(msg);
+    window.setTimeout(() => {
+      setCastNotice((prev) => (prev === msg ? null : prev));
+    }, 4500);
+  }
+
+  function handleCastSpell(spell: SpellEntry, usePact = false, castLevelOverride?: number) {
+    const trSpell = trEntry(
+      sheet.fa,
+      `spell:${spell.name.toLowerCase()}`,
+      spell.name,
+      spell.description,
+      spell.name,
+    );
     if (spell.level === 0) {
       if (spell.concentration) {
         onUpdateSheet(
@@ -106,11 +126,29 @@ export function SpellsGrimoirePanel({
         );
       }
       if (spell.attackType === 'melee' || spell.attackType === 'ranged') {
-        void onRollD20(`${spell.name} Spell Attack`, computed.spellAttack.total);
+        void onRollD20(`${trSpell.name} (${t('spellAtkShort')})`, computed.spellAttack.total);
       } else if (/^\d*d\d+/.test(spell.damageOrEffect.trim())) {
-        void onRollExpression(spell.damageOrEffect.trim(), `${spell.name} Effect`);
+        void onRollExpression(spell.damageOrEffect.trim(), `${trSpell.name}`);
       }
       return;
+    }
+
+    const effectiveLevel = Math.max(spell.level, castLevelOverride ?? spell.level);
+    if (usePact) {
+      if (sc.pactSlots.used >= sc.pactSlots.max) {
+        showNotice(
+          isFa
+            ? 'سهمیه پیمان (Pact) تمام شده است! پس از استراحت کوتاه بازیابی می‌شود.'
+            : 'No Pact Magic slots left! Recover them on a Short Rest.',
+        );
+        return;
+      }
+    } else {
+      const pool = sc.slots[String(effectiveLevel)] ?? { used: 0, max: 0 };
+      if (pool.used >= pool.max) {
+        showNotice(t('noSlotsLeft', { lvl: effectiveLevel }));
+        return;
+      }
     }
 
     onUpdateSheet(
@@ -119,7 +157,7 @@ export function SpellsGrimoirePanel({
         if (usePact && nextSc.pactSlots.used < nextSc.pactSlots.max) {
           nextSc.pactSlots = { ...nextSc.pactSlots, used: nextSc.pactSlots.used + 1 };
         } else {
-          const key = String(spell.level);
+          const key = String(effectiveLevel);
           const pool = nextSc.slots[key] ?? { used: 0, max: 0 };
           if (pool.used < pool.max) {
             nextSc.slots = {
@@ -133,12 +171,12 @@ export function SpellsGrimoirePanel({
         }
         return { ...prev, spellcasting: nextSc };
       },
-      `Cast ${spell.name} (Level ${spell.level})`,
+      `Cast ${spell.name} (Level ${effectiveLevel})`,
       true,
     );
 
     if (spell.attackType === 'melee' || spell.attackType === 'ranged') {
-      void onRollD20(`${spell.name} Spell Attack`, computed.spellAttack.total);
+      void onRollD20(`${trSpell.name} (${t('spellAtkShort')})`, computed.spellAttack.total);
     }
   }
 
@@ -148,11 +186,23 @@ export function SpellsGrimoirePanel({
 
   const visibleSpells = sheet.spells
     .filter((s) => {
-      if (filterLevel === 'prepared' && !(s.prepared || s.alwaysPrepared || s.level === 0)) return false;
+      if (filterLevel === 'prepared' && !(s.prepared || s.alwaysPrepared || s.level === 0)) {
+        return false;
+      }
       if (typeof filterLevel === 'number' && s.level !== filterLevel) return false;
       if (filterClass !== 'all' && s.sourceClass !== filterClass) return false;
-      if (spellQuery.trim() && !s.name.toLowerCase().includes(spellQuery.trim().toLowerCase())) {
-        return false;
+      const q = spellQuery.trim().toLowerCase();
+      if (q) {
+        const trName = trEntry(
+          sheet.fa,
+          `spell:${s.name.toLowerCase()}`,
+          s.name,
+          '',
+          s.name,
+        ).name.toLowerCase();
+        if (!s.name.toLowerCase().includes(q) && !trName.includes(q)) {
+          return false;
+        }
       }
       return true;
     })
@@ -169,7 +219,7 @@ export function SpellsGrimoirePanel({
             </div>
             <div>
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200">
-                Arcane &amp; Divine Spellcasting
+                {t('spellcastingTitle')}
               </h3>
               <div className="flex flex-wrap items-center gap-2 mt-1">
                 <select
@@ -192,19 +242,21 @@ export function SpellsGrimoirePanel({
                 >
                   {ABILITY_DEFINITIONS.map((a) => (
                     <option key={a.key} value={a.key}>
-                      Ability: {a.label}
+                      {isFa ? `توانایی: ${ABILITY_FA[a.key].label}` : `Ability: ${a.label}`}
                     </option>
                   ))}
                 </select>
-                <span className="px-2.5 py-1 rounded-lg bg-black/45 border border-amber-500/25 font-mono-num text-xs text-amber-200">
-                  Save DC: <strong>{computed.spellSaveDc.total}</strong>
+                <span className="px-2.5 py-1 rounded-lg bg-black/45 border border-amber-500/25 text-xs text-amber-200">
+                  {t('saveDcLabel')}{' '}
+                  <strong className="font-mono-num">{computed.spellSaveDc.total}</strong>
                 </span>
                 <button
                   type="button"
-                  onClick={() => onRollD20('Spell Attack', computed.spellAttack.total)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 font-mono-num text-xs text-violet-100 font-bold transition"
+                  onClick={() => onRollD20(t('spellAtkShort'), computed.spellAttack.total)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 text-xs text-violet-100 font-bold transition"
                 >
-                  Spell Attack: {formatSigned(computed.spellAttack.total)}
+                  <span>{t('spellAttackLabel')}</span>
+                  <span className="font-mono-num">{formatSigned(computed.spellAttack.total)}</span>
                   <Dices className="w-3 h-3" />
                 </button>
               </div>
@@ -233,7 +285,7 @@ export function SpellsGrimoirePanel({
                     'Updated concentration',
                   )
                 }
-                placeholder="Not concentrating..."
+                placeholder={t('notConcentrating')}
                 className="bg-transparent focus:outline-none text-xs w-36 sm:w-44 text-emerald-100 placeholder:text-zinc-500"
               />
               {sc.concentratingOn && (
@@ -250,7 +302,7 @@ export function SpellsGrimoirePanel({
                     )
                   }
                   className="text-zinc-400 hover:text-rose-300"
-                  title="Drop concentration"
+                  title={isFa ? 'قطع تمرکز' : 'Drop concentration'}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -267,8 +319,14 @@ export function SpellsGrimoirePanel({
                 key={src.className}
                 className="px-2.5 py-1 rounded-lg bg-black/45 border border-violet-400/25 text-[11px] text-zinc-200 flex items-center gap-2"
               >
-                <span className="font-semibold text-amber-200">{src.className}</span>
-                {src.ability && <span className="uppercase text-zinc-400">{src.ability}</span>}
+                <span className="font-semibold text-amber-200">
+                  {translateShortField(src.className, lang)}
+                </span>
+                {src.ability && (
+                  <span className="uppercase text-zinc-400">
+                    {isFa ? ABILITY_FA[src.ability]?.short ?? src.ability : src.ability}
+                  </span>
+                )}
                 {src.saveDc !== null && (
                   <span className="font-mono-num text-violet-200">DC {src.saveDc}</span>
                 )}
@@ -278,7 +336,9 @@ export function SpellsGrimoirePanel({
                   </span>
                 )}
                 {src.preparationLimit && src.preparationLimit !== 'N/A' && (
-                  <span className="text-zinc-400">Prep Limit: {src.preparationLimit}</span>
+                  <span className="text-zinc-400">
+                    {isFa ? 'حد آماده‌سازی:' : 'Prep Limit:'} {src.preparationLimit}
+                  </span>
                 )}
               </div>
             ))}
@@ -297,7 +357,9 @@ export function SpellsGrimoirePanel({
                 className="rounded-lg bg-black/45 border border-violet-500/20 p-2 flex flex-col gap-1.5"
               >
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-display font-bold text-amber-200">Lvl {lvl}</span>
+                  <span className="font-display font-bold text-amber-200">
+                    {t('lvlShort', { lvl })}
+                  </span>
                   <input
                     type="number"
                     min={0}
@@ -376,7 +438,7 @@ export function SpellsGrimoirePanel({
           {/* Pact Magic Slots */}
           <div className="rounded-lg bg-violet-950/35 border border-violet-400/35 p-2 flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-display font-bold text-violet-200">Pact</span>
+              <span className="font-display font-bold text-violet-200">{t('pactLabel')}</span>
               <input
                 type="number"
                 min={0}
@@ -447,11 +509,24 @@ export function SpellsGrimoirePanel({
 
       {/* SPELLBOOK LIST */}
       <OrnateCard className="p-4">
+        {castNotice && (
+          <div className="mb-3 rounded-lg bg-amber-500/15 border border-amber-400/45 px-3 py-2 text-xs text-amber-100 flex items-center justify-between gap-2">
+            <span>{castNotice}</span>
+            <button
+              type="button"
+              onClick={() => setCastNotice(null)}
+              className="text-amber-300 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-violet-300" />
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200">
-              Grimoire &amp; Prepared Spells ({sheet.spells.length})
+              {t('grimoireTitle', { count: sheet.spells.length })}
             </h3>
           </div>
 
@@ -460,8 +535,8 @@ export function SpellsGrimoirePanel({
               type="search"
               value={spellQuery}
               onChange={(e) => setSpellQuery(e.target.value)}
-              placeholder="Search spells..."
-              className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200 w-36"
+              placeholder={t('searchSpellsPlaceholder')}
+              className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200 w-36 sm:w-44"
             />
             {classSources.length > 1 && (
               <select
@@ -469,10 +544,10 @@ export function SpellsGrimoirePanel({
                 onChange={(e) => setFilterClass(e.target.value)}
                 className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200"
               >
-                <option value="all">All Classes</option>
+                <option value="all">{t('allClasses')}</option>
                 {classSources.map((cls) => (
                   <option key={cls} value={cls}>
-                    {cls}
+                    {translateShortField(cls, lang)}
                   </option>
                 ))}
               </select>
@@ -485,12 +560,12 @@ export function SpellsGrimoirePanel({
               }}
               className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200"
             >
-              <option value="all">All Spells</option>
-              <option value="prepared">Prepared &amp; Cantrips</option>
-              <option value="0">Cantrips</option>
+              <option value="all">{t('allSpells')}</option>
+              <option value="prepared">{t('preparedAndCantrips')}</option>
+              <option value="0">{t('cantrips')}</option>
               {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => (
                 <option key={l} value={l}>
-                  Level {l}
+                  {t('levelN', { lvl: l })}
                 </option>
               ))}
             </select>
@@ -500,7 +575,7 @@ export function SpellsGrimoirePanel({
               onClick={() => setShowAddSpell((v) => !v)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 text-violet-100 text-xs font-semibold transition"
             >
-              <Plus className="w-3.5 h-3.5" /> Add Spell
+              <Plus className="w-3.5 h-3.5" /> {t('addSpell')}
             </button>
           </div>
         </div>
@@ -632,143 +707,218 @@ export function SpellsGrimoirePanel({
         )}
 
         {visibleSpells.length === 0 ? (
-          <p className="text-center py-6 text-xs text-zinc-500">
-            No spells in this filter yet. Click <strong>Add Spell</strong> to inscribe cantrips,
-            5e spells, or custom Dumat homebrew magic.
-          </p>
+          <p className="text-center py-6 text-xs text-zinc-500">{t('noSpellsInFilter')}</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {visibleSpells.map((spell) => (
-              <div
-                key={spell.id}
-                className="rounded-xl bg-black/40 border border-violet-500/20 p-3 flex flex-col gap-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-sm text-amber-100">{spell.name}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px] font-bold">
-                        {spell.level === 0 ? 'Cantrip' : `Lvl ${spell.level}`}
-                      </span>
-                      {spell.sourceClass && (
-                        <span className="px-1.5 py-0.5 rounded bg-black/50 border border-zinc-700 text-zinc-300 text-[10px]">
-                          {spell.sourceClass}
-                        </span>
-                      )}
-                      {spell.alwaysPrepared && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[10px]">
-                          Always Prepared
-                        </span>
-                      )}
-                      {spell.concentration && (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                          C
-                        </span>
-                      )}
-                      {spell.ritual && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-bold">
-                          R
-                        </span>
-                      )}
-                      {spell.isHomebrew && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[10px]">
-                          <Sparkles className="w-2.5 h-2.5 inline mr-0.5" />
-                          Homebrew
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-zinc-400 mt-0.5">
-                      {spell.school} • {spell.castingTime} • {spell.range} • {spell.duration}
-                    </div>
-                  </div>
+            {visibleSpells.map((spell) => {
+              const trSpell = trEntry(
+                sheet.fa,
+                `spell:${spell.name.toLowerCase()}`,
+                spell.name,
+                spell.description,
+                spell.name,
+              );
+              const isExpanded = Boolean(expandedSpells[spell.id]);
+              const isLong = trSpell.desc.length > 240;
+              const shownDesc =
+                isLong && !isExpanded ? `${trSpell.desc.slice(0, 220).trimEnd()}…` : trSpell.desc;
+              const eligibleSlotLevels =
+                spell.level > 0
+                  ? [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(
+                      (lvl) => lvl >= spell.level && (sc.slots[String(lvl)]?.max ?? 0) > 0,
+                    )
+                  : [];
+              const selectedCastLvl = upcastLevelMap[spell.id] ?? spell.level;
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    {spell.level > 0 && (
+              return (
+                <div
+                  key={spell.id}
+                  className="rounded-xl bg-black/40 border border-violet-500/20 p-3 flex flex-col gap-2"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-sm text-amber-100">{trSpell.name}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px] font-bold">
+                          {spell.level === 0 ? t('cantrip') : t('lvlShort', { lvl: spell.level })}
+                        </span>
+                        {spell.sourceClass && (
+                          <span className="px-1.5 py-0.5 rounded bg-black/50 border border-zinc-700 text-zinc-300 text-[10px]">
+                            {translateShortField(spell.sourceClass, lang)}
+                          </span>
+                        )}
+                        {spell.alwaysPrepared && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/35 text-emerald-200 text-[10px]">
+                            {t('alwaysPrepared')}
+                          </span>
+                        )}
+                        {spell.concentration && (
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold"
+                            title={isFa ? 'نیازمند تمرکز' : 'Concentration'}
+                          >
+                            {isFa ? 'تمرکز' : 'C'}
+                          </span>
+                        )}
+                        {spell.ritual && (
+                          <span
+                            className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 text-[10px] font-bold"
+                            title={isFa ? 'آیینی (Ritual)' : 'Ritual'}
+                          >
+                            {isFa ? 'آیینی' : 'R'}
+                          </span>
+                        )}
+                        {spell.isHomebrew && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[10px]">
+                            <Sparkles className="w-2.5 h-2.5 inline me-0.5" />
+                            {isFa ? 'سفارشی' : 'Homebrew'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 mt-0.5">
+                        {translateSchool(spell.school, lang)} •{' '}
+                        {translateShortField(spell.castingTime, lang)} •{' '}
+                        {translateShortField(spell.range, lang)} •{' '}
+                        {translateShortField(spell.duration, lang)}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {spell.level > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateSheet(
+                              (prev) => ({
+                                ...prev,
+                                spells: prev.spells.map((s) =>
+                                  s.id === spell.id ? { ...s, prepared: !s.prepared } : s,
+                                ),
+                              }),
+                              `${spell.prepared ? 'Unprepared' : 'Prepared'} ${spell.name}`,
+                              true,
+                            )
+                          }
+                          className={`p-1.5 rounded border text-xs transition ${
+                            spell.prepared
+                              ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                              : 'bg-black/40 border-zinc-700 text-zinc-500'
+                          }`}
+                          title={
+                            spell.prepared
+                              ? isFa
+                                ? 'آماده'
+                                : 'Prepared'
+                              : isFa
+                                ? 'آماده نیست'
+                                : 'Not prepared'
+                          }
+                        >
+                          <Check className="w-3 h-3" />
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() =>
                           onUpdateSheet(
                             (prev) => ({
                               ...prev,
-                              spells: prev.spells.map((s) =>
-                                s.id === spell.id ? { ...s, prepared: !s.prepared } : s,
-                              ),
+                              spells: prev.spells.filter((s) => s.id !== spell.id),
                             }),
-                            `${spell.prepared ? 'Unprepared' : 'Prepared'} ${spell.name}`,
+                            `Removed spell ${spell.name}`,
                             true,
                           )
                         }
-                        className={`p-1.5 rounded border text-xs transition ${
-                          spell.prepared
-                            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                            : 'bg-black/40 border-zinc-700 text-zinc-500'
-                        }`}
-                        title={spell.prepared ? 'Prepared' : 'Not prepared'}
+                        className="p-1.5 text-zinc-500 hover:text-rose-400"
                       >
-                        <Check className="w-3 h-3" />
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
+                    </div>
+                  </div>
+
+                  {shownDesc && (
+                    <div>
+                      <p className="text-xs font-lore text-zinc-300 leading-relaxed">{shownDesc}</p>
+                      {isLong && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedSpells((prev) => ({
+                              ...prev,
+                              [spell.id]: !prev[spell.id],
+                            }))
+                          }
+                          className="mt-1 text-[11px] text-amber-300 hover:text-amber-200 underline"
+                        >
+                          {isExpanded ? t('showLess') : t('showMore')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {eligibleSlotLevels.length > 1 && (
+                      <select
+                        value={selectedCastLvl}
+                        onChange={(e) =>
+                          setUpcastLevelMap((prev) => ({
+                            ...prev,
+                            [spell.id]: Number(e.target.value),
+                          }))
+                        }
+                        className="rounded-lg bg-black/70 border border-violet-400/35 px-1.5 py-1 text-[11px] text-violet-100"
+                        title={isFa ? 'انتخاب سطح سهمیه (Upcast)' : 'Choose spell slot level'}
+                      >
+                        {eligibleSlotLevels.map((lvl) => {
+                          const pool = sc.slots[String(lvl)] ?? { used: 0, max: 0 };
+                          const left = Math.max(0, pool.max - pool.used);
+                          return (
+                            <option key={lvl} value={lvl}>
+                              {t('lvlShort', { lvl })} ({left}/{pool.max})
+                            </option>
+                          );
+                        })}
+                      </select>
                     )}
 
                     <button
                       type="button"
-                      onClick={() =>
-                        onUpdateSheet(
-                          (prev) => ({
-                            ...prev,
-                            spells: prev.spells.filter((s) => s.id !== spell.id),
-                          }),
-                          `Removed spell ${spell.name}`,
-                          true,
-                        )
-                      }
-                      className="p-1.5 text-zinc-500 hover:text-rose-400"
+                      onClick={() => handleCastSpell(spell, false, selectedCastLvl)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600/30 hover:bg-violet-600/50 border border-violet-400/45 text-violet-100 text-xs font-semibold transition"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Wand2 className="w-3 h-3" />
+                      {spell.level === 0
+                        ? t('castCantrip')
+                        : t('castAtLevel', { lvl: selectedCastLvl })}
                     </button>
+
+                    {spell.level > 0 && sc.pactSlots.max > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handleCastSpell(spell, true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/40 text-emerald-200 text-xs font-semibold transition"
+                      >
+                        {t('castPact')}
+                      </button>
+                    )}
+
+                    {spell.damageOrEffect && /^\d*d\d+/.test(spell.damageOrEffect.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onRollExpression(spell.damageOrEffect.trim(), `${trSpell.name}`)
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-100 font-mono-num text-xs font-semibold transition"
+                      >
+                        <Flame className="w-3 h-3 text-rose-300" />
+                        {spell.damageOrEffect}
+                      </button>
+                    )}
                   </div>
                 </div>
-
-                {spell.description && (
-                  <p className="text-xs font-lore text-zinc-300 leading-relaxed">
-                    {spell.description}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleCastSpell(spell, false)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600/30 hover:bg-violet-600/50 border border-violet-400/45 text-violet-100 text-xs font-semibold transition"
-                  >
-                    <Wand2 className="w-3 h-3" />
-                    {spell.level === 0 ? 'Cast Cantrip' : `Cast (Lvl ${spell.level})`}
-                  </button>
-
-                  {spell.level > 0 && sc.pactSlots.max > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleCastSpell(spell, true)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/40 text-emerald-200 text-xs font-semibold transition"
-                    >
-                      Cast (Pact)
-                    </button>
-                  )}
-
-                  {spell.damageOrEffect && /^\d*d\d+/.test(spell.damageOrEffect.trim()) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onRollExpression(spell.damageOrEffect.trim(), `${spell.name} Damage/Effect`)
-                      }
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-100 font-mono-num text-xs font-semibold transition"
-                    >
-                      <Flame className="w-3 h-3 text-rose-300" />
-                      {spell.damageOrEffect}
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </OrnateCard>

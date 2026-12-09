@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, FolderUp, ShieldAlert, Upload } from 'lucide-react';
 import { mapCodexCharacterToSheet, type ImportCodexPackage } from '../engine/codexImporter';
+import { useI18n } from '../i18n/I18nContext';
 import { callCodex } from '../lib/supabase';
 
 type ImportMode = 'merge_preserve_progress' | 'create_missing' | 'overwrite_all';
@@ -26,6 +27,7 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 export function DmCodexImportCard({ onImportComplete, onClose }: DmCodexImportCardProps) {
+  const { isFa, t } = useI18n();
   const [pkg, setPkg] = useState<ImportCodexPackage | null>(null);
   const [fileMap, setFileMap] = useState<Map<string, File>>(new Map());
   const [mode, setMode] = useState<ImportMode>('merge_preserve_progress');
@@ -165,11 +167,14 @@ export function DmCodexImportCard({ onImportComplete, onClose }: DmCodexImportCa
         <div>
           <h4 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200 flex items-center gap-2">
             <FolderUp className="w-4 h-4 text-amber-300" />
-            DM Codex Package Importer (Private &amp; Idempotent)
+            {isFa
+              ? 'ورود بسته کدکس DM (خصوصی و ایمن)'
+              : 'DM Codex Package Importer (Private & Idempotent)'}
           </h4>
           <p className="text-[11px] text-zinc-400">
-            Select your extracted <code className="text-amber-200">Dumat_Codex_Complete_Import</code> folder to
-            import all 7 characters and upload Melly&rsquo;s 19 WebP images directly into protected Supabase storage.
+            {isFa
+              ? 'پوشه استخراج‌شده Dumat_Codex_Complete_Import را انتخاب کنید تا شخصیت‌ها و تصاویر محرمانه مستقیماً در فضای محافظت‌شده Supabase ذخیره شوند.'
+              : 'Select your extracted Dumat_Codex_Complete_Import folder to import all 7 characters and upload private WebP artwork directly into protected Supabase storage.'}
           </p>
         </div>
         <button
@@ -177,14 +182,14 @@ export function DmCodexImportCard({ onImportComplete, onClose }: DmCodexImportCa
           onClick={onClose}
           className="text-xs text-zinc-400 hover:text-zinc-200"
         >
-          Close
+          {t('closeBtn')}
         </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-violet-600/30 hover:bg-violet-600/45 border border-violet-400/50 text-violet-100 text-xs font-semibold cursor-pointer transition">
           <Upload className="w-3.5 h-3.5" />
-          Choose Import Folder
+          {isFa ? 'انتخاب پوشه بسته' : 'Choose Import Folder'}
           <input
             type="file"
             multiple
@@ -198,15 +203,16 @@ export function DmCodexImportCard({ onImportComplete, onClose }: DmCodexImportCa
           <div className="text-xs text-emerald-200 flex flex-wrap items-center gap-2">
             <CheckCircle2 className="w-4 h-4" />
             <span>
-              Ready: <strong>{mapped.length}</strong> characters •{' '}
+              {isFa ? 'آماده:' : 'Ready:'} <strong>{mapped.length}</strong>{' '}
+              {isFa ? 'شخصیت' : 'characters'} •{' '}
               <strong>
                 {mapped.reduce((sum, m) => sum + (m.sheet.summons?.length ?? 0), 0)}
               </strong>{' '}
-              summons •{' '}
+              {isFa ? 'احضارشده' : 'summons'} •{' '}
               <strong>
                 {matchedAssets.length}/{allRequiredAssets.length}
               </strong>{' '}
-              artwork files matched
+              {isFa ? 'تصویر تطبیق‌یافته' : 'artwork files matched'}
             </span>
           </div>
         )}
@@ -215,17 +221,27 @@ export function DmCodexImportCard({ onImportComplete, onClose }: DmCodexImportCa
       {mapped.length > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-white/10">
           <label className="flex flex-col gap-1 text-xs text-zinc-300">
-            Existing Character Handling
+            {isFa ? 'نحوه برخورد با شخصیت‌های موجود' : 'Existing Character Handling'}
             <select
               value={mode}
               onChange={(e) => setMode(e.target.value as ImportMode)}
               className="rounded-lg bg-black/75 border border-amber-500/30 px-2.5 py-1.5 text-xs text-amber-100"
             >
               <option value="merge_preserve_progress">
-                Add missing &amp; update stats while preserving live HP/slots/notes (Recommended)
+                {isFa
+                  ? 'افزودن موارد جدید و حفظ پیشرفت زنده بازی (توصیه‌شده)'
+                  : 'Add missing & update stats while preserving live HP/slots/notes (Recommended)'}
               </option>
-              <option value="create_missing">Create missing characters only (skip existing)</option>
-              <option value="overwrite_all">Overwrite existing characters completely</option>
+              <option value="create_missing">
+                {isFa
+                  ? 'فقط ساخت شخصیت‌های جدید (رد کردن موجودها)'
+                  : 'Create missing characters only (skip existing)'}
+              </option>
+              <option value="overwrite_all">
+                {isFa
+                  ? 'بازنویسی کامل شخصیت‌های موجود'
+                  : 'Overwrite existing characters completely'}
+              </option>
             </select>
           </label>
 
@@ -235,7 +251,13 @@ export function DmCodexImportCard({ onImportComplete, onClose }: DmCodexImportCa
             onClick={handleRunImport}
             className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs transition disabled:opacity-50"
           >
-            {importing ? 'Importing...' : 'Run Protected Import'}
+            {importing
+              ? isFa
+                ? 'در حال ورود...'
+                : 'Importing...'
+              : isFa
+                ? 'اجرای ورود محافظت‌شده'
+                : 'Run Protected Import'}
           </button>
         </div>
       )}

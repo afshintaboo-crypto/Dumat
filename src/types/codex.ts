@@ -507,6 +507,7 @@ export interface CharacterSheet {
     backstory: string;
     sessionNotes: string;
   };
+  fa?: Record<string, { n: string; d?: string }>;
   meta: {
     ruleset: Ruleset;
   };

@@ -4,12 +4,14 @@ import {
   BookOpen,
   Crown,
   Dices,
+  Languages,
   LogOut,
   Radio,
   Scroll,
   ShieldCheck,
   Sparkles,
   Users,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { CharacterSheetView } from './components/CharacterSheetView';
@@ -22,6 +24,7 @@ const CompendiumVault = lazy(() =>
   import('./components/CompendiumVault').then((m) => ({ default: m.CompendiumVault })),
 );
 import { rollD20, rollDiceExpression } from './engine/dice';
+import { useI18n } from './i18n/I18nContext';
 import { callCodex, subscribeToCodexSync, tokenStore } from './lib/supabase';
 import type {
   CharacterRecord,
@@ -62,11 +65,26 @@ interface DmDashboardResponse {
 }
 
 export function App() {
+  const { lang, setLang, t } = useI18n();
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
     tokenStore.getDmToken() ? 'dm' : 'player',
   );
   const [loading, setLoading] = useState(true);
   const [liveConnected, setLiveConnected] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   // Player state
   const [playerStatus, setPlayerStatus] = useState<PlayerStatusResponse>({ recognized: false });
@@ -376,24 +394,57 @@ export function App() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider text-amber-100 truncate">
-                  Dumat Character Codex
+                  {t('appTitle')}
                 </h1>
                 <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
                   <Radio className={`w-3 h-3 ${liveConnected ? 'animate-pulse' : ''}`} />
-                  Live Sync
+                  {t('liveSync')}
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400 truncate">
                 {isDmActive
-                  ? 'Dungeon Master Sanctum • Full Campaign Control'
+                  ? t('dmSanctumSub')
                   : showPlayerSheet
-                    ? `Adventurer: ${playerStatus.player?.displayName}`
-                    : 'Dark Fantasy 5e & Homebrew Grimoire'}
+                    ? t('adventurerLabel', { name: playerStatus.player?.displayName ?? '' })
+                    : t('tagline')}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+            {/* LANGUAGE SWITCHER TAB (EN / فارسی) */}
+            <div
+              role="group"
+              aria-label="Language"
+              className="inline-flex items-center rounded-lg bg-black/60 border border-amber-500/35 p-0.5 text-[11px] font-semibold"
+            >
+              <span className="hidden md:inline-flex items-center px-1.5 text-amber-300/80">
+                <Languages className="w-3.5 h-3.5" />
+              </span>
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                className={`px-2 py-1 rounded-md transition ${
+                  lang === 'en'
+                    ? 'bg-amber-500 text-black font-bold'
+                    : 'text-zinc-300 hover:text-amber-200'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('fa')}
+                className={`px-2.5 py-1 rounded-md transition ${
+                  lang === 'fa'
+                    ? 'bg-amber-500 text-black font-bold'
+                    : 'text-zinc-300 hover:text-amber-200'
+                }`}
+              >
+                فارسی
+              </button>
+            </div>
+
             {(isDmActive || showPlayerSheet) && (
               <button
                 type="button"
@@ -405,7 +456,7 @@ export function App() {
                 }`}
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                {isDmActive ? 'Compendium & Forge' : 'Compendium'}
+                {isDmActive ? t('compendiumForge') : t('compendium')}
               </button>
             )}
 
@@ -413,7 +464,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm('Disconnect this device from your current player profile?')) {
+                  if (window.confirm(t('confirmSwitchPlayer'))) {
                     tokenStore.setDeviceToken(null);
                     setPlayerStatus({ recognized: false });
                     setCharacters([]);
@@ -422,7 +473,7 @@ export function App() {
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/45 border border-zinc-800 text-xs text-zinc-400 hover:text-zinc-200 transition"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Switch Player
+                {t('switchPlayer')}
               </button>
             )}
 
@@ -436,7 +487,7 @@ export function App() {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-semibold transition"
               >
                 <Users className="w-3.5 h-3.5" />
-                Player View
+                {t('playerView')}
               </button>
             ) : (
               <button
@@ -445,12 +496,20 @@ export function App() {
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 text-violet-100 text-xs font-semibold transition"
               >
                 <Crown className="w-3.5 h-3.5 text-amber-300" />
-                DM Mode
+                {t('dmMode')}
               </button>
             )}
           </div>
         </div>
       </header>
+
+      {/* OFFLINE ALERT BANNER */}
+      {!isOnline && (
+        <div className="bg-rose-950/90 border-b border-rose-500/50 px-4 py-2 text-center text-xs text-rose-100 flex items-center justify-center gap-2">
+          <WifiOff className="w-4 h-4 shrink-0" />
+          <span>{t('offlineBanner')}</span>
+        </div>
+      )}
 
       {/* MAIN CONTENT */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 flex flex-col gap-5">
@@ -515,7 +574,7 @@ export function App() {
           <div className="py-24 flex flex-col items-center justify-center gap-3 text-amber-200/80">
             <DumatLogo className="w-14 h-14 animate-pulse" />
             <p className="font-display text-sm tracking-widest uppercase">
-              Awakening the Codex...
+              {t('awakening')}
             </p>
           </div>
         ) : viewMode === 'dm-login' ? (
@@ -598,11 +657,10 @@ export function App() {
                   <OrnateCard className="p-10 text-center flex flex-col items-center gap-3">
                     <Sparkles className="w-8 h-8 text-amber-300" />
                     <h3 className="font-display text-lg text-amber-100">
-                      Forge Your First Character Above
+                      {t('forgeFirstTitle')}
                     </h3>
                     <p className="text-sm text-zinc-400 max-w-md">
-                      Use the Party Codex bar above to create a hero, pick 2014 / 2024 / Homebrew
-                      rules, and assign them to any player.
+                      {t('forgeFirstDesc')}
                     </p>
                   </OrnateCard>
                 )}
@@ -672,12 +730,10 @@ export function App() {
                   <OrnateCard className="p-10 text-center flex flex-col items-center gap-3" glow="emerald">
                     <ShieldCheck className="w-9 h-9 text-emerald-300" />
                     <h3 className="font-display text-xl text-amber-100">
-                      Device Approved, {playerStatus.player?.displayName}!
+                      {t('noCharAssignedTitle', { name: playerStatus.player?.displayName ?? '' })}
                     </h3>
                     <p className="font-lore text-base text-zinc-300 max-w-md">
-                      Your device is verified and remembered. Your Dungeon Master has not assigned
-                      a character sheet to you yet—as soon as they do, it will appear here
-                      automatically.
+                      {t('noCharAssignedDesc')}
                     </p>
                   </OrnateCard>
                 )}
@@ -706,7 +762,10 @@ export function App() {
             className="xl:hidden fixed bottom-5 right-4 z-40 min-h-[48px] px-4 py-2.5 rounded-full bg-gradient-to-r from-amber-600 to-amber-500 text-black font-display font-bold text-xs uppercase tracking-wider shadow-[0_8px_24px_rgba(245,158,11,0.4)] flex items-center gap-2 mb-[env(safe-area-inset-bottom)]"
           >
             <Dices className="w-4 h-4" />
-            <span>Dice{rolls[0] ? ` (${rolls[0].total})` : ''}</span>
+            <span>
+              {t('quickDice')}
+              {rolls[0] ? ` (${rolls[0].total})` : ''}
+            </span>
           </button>
 
           {mobileDiceOpen && (
@@ -720,7 +779,7 @@ export function App() {
               >
                 <div className="flex items-center justify-between mb-2 px-1">
                   <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-200">
-                    Quick Dice Tray
+                    {t('quickDiceTitle')}
                   </span>
                   <button
                     type="button"
@@ -745,7 +804,7 @@ export function App() {
 
       <footer className="border-t border-amber-500/15 py-3 px-4 text-center text-[11px] text-zinc-500 flex items-center justify-center gap-2">
         <Scroll className="w-3.5 h-3.5 text-amber-400/60" />
-        Dumat Character Codex • Phase 3 Compendium &amp; Homebrew Forge • 2014 / 2024 / Homebrew
+        {t('footerText')}
       </footer>
     </div>
   );

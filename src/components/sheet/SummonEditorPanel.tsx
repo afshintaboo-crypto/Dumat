@@ -7,6 +7,7 @@ import type {
   SummonCreature,
   SummonTraitEntry,
 } from '../../types/codex';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface SummonEditorPanelProps {
   summon: SummonCreature;
@@ -29,6 +30,7 @@ function parseOptionalInt(value: string): number | null {
 }
 
 export function SummonEditorPanel({ summon, onSave, onCancel }: SummonEditorPanelProps) {
+  const { isFa, t } = useI18n();
   const [draft, setDraft] = useState<SummonCreature>(() => JSON.parse(JSON.stringify(summon)));
   const [vulnText, setVulnText] = useState(() => summon.damageVulnerabilities.join(', '));
   const [resText, setResText] = useState(() => summon.damageResistances.join(', '));
@@ -120,9 +122,9 @@ export function SummonEditorPanel({ summon, onSave, onCancel }: SummonEditorPane
     field: 'actions' | 'bonusActions' | 'reactions';
     title: string;
   }> = [
-    { field: 'actions', title: 'Actions' },
-    { field: 'bonusActions', title: 'Bonus Actions' },
-    { field: 'reactions', title: 'Reactions' },
+    { field: 'actions', title: t('actionsTitle') },
+    { field: 'bonusActions', title: t('bonusActionsTitle') },
+    { field: 'reactions', title: t('reactionsTitle') },
   ];
 
   return (
@@ -132,7 +134,7 @@ export function SummonEditorPanel({ summon, onSave, onCancel }: SummonEditorPane
     >
       <div className="flex items-center justify-between gap-2 border-b border-violet-400/20 pb-2.5">
         <h4 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200">
-          DM Edit Summon: {summon.name}
+          {isFa ? `ویرایش احضارشده (DM): ${summon.name}` : `DM Edit Summon: ${summon.name}`}
         </h4>
         <div className="flex items-center gap-2">
           <button
@@ -140,13 +142,13 @@ export function SummonEditorPanel({ summon, onSave, onCancel }: SummonEditorPane
             onClick={onCancel}
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 border border-zinc-700 text-xs text-zinc-300"
           >
-            <X className="w-3.5 h-3.5" /> Cancel
+            <X className="w-3.5 h-3.5" /> {isFa ? 'انصراف' : 'Cancel'}
           </button>
           <button
             type="submit"
             className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold"
           >
-            <Save className="w-3.5 h-3.5" /> Save Summon
+            <Save className="w-3.5 h-3.5" /> {isFa ? 'ذخیره احضارشده' : 'Save Summon'}
           </button>
         </div>
       </div>

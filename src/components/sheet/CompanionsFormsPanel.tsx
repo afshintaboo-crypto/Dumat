@@ -23,6 +23,8 @@ import type {
 } from '../../types/codex';
 import { OrnateCard } from '../FantasyArt';
 import { CompanionSheetCard } from './CompanionSheetCard';
+import { COMPANION_KIND_FA, FORM_KIND_FA, translateShortField } from '../../i18n/dndTerms';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface CompanionsFormsPanelProps {
   sheet: CharacterSheet;
@@ -47,6 +49,7 @@ export function CompanionsFormsPanel({
   onRollD20,
   onRollExpression,
 }: CompanionsFormsPanelProps) {
+  const { lang, isFa, t } = useI18n();
   const [lightboxImage, setLightboxImage] = useState<{ title: string; url: string } | null>(null);
   // Multiclass form
   const [clsName, setClsName] = useState('');
@@ -166,18 +169,16 @@ export function CompanionsFormsPanel({
           <div>
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-2">
               <Dog className="w-4 h-4" />
-              Companions &amp; Familiars ({sheet.companions.length})
+              {t('companionsTitle', { count: sheet.companions.length })}
             </h3>
-            <p className="text-[11px] text-zinc-400">
-              Independent companion sheets with HP, attacks, recharge trackers, conditions &amp; stat card references.
-            </p>
+            <p className="text-[11px] text-zinc-400">{t('companionsSub')}</p>
           </div>
           <button
             type="button"
             onClick={() => setShowAddComp((v) => !v)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/45 text-emerald-200 text-xs font-semibold transition"
           >
-            <Plus className="w-3.5 h-3.5" /> Add Creature
+            <Plus className="w-3.5 h-3.5" /> {t('addCreature')}
           </button>
         </div>
 
@@ -198,10 +199,10 @@ export function CompanionsFormsPanel({
               onChange={(e) => setCompKind(e.target.value as CompanionKind)}
               className="col-span-1 sm:col-span-3 rounded-lg bg-black/75 border border-emerald-500/25 px-2 py-1.5 text-xs text-zinc-100"
             >
-              <option value="companion">Companion</option>
-              <option value="familiar">Familiar</option>
-              <option value="mount">Mount</option>
-              <option value="summon">Summon</option>
+              <option value="companion">{isFa ? COMPANION_KIND_FA.companion : 'Companion'}</option>
+              <option value="familiar">{isFa ? COMPANION_KIND_FA.familiar : 'Familiar'}</option>
+              <option value="mount">{isFa ? COMPANION_KIND_FA.mount : 'Mount'}</option>
+              <option value="summon">{isFa ? COMPANION_KIND_FA.summon : 'Summon'}</option>
             </select>
             <input
               type="text"
@@ -248,9 +249,7 @@ export function CompanionsFormsPanel({
         )}
 
         {sheet.companions.length === 0 ? (
-          <p className="text-xs text-zinc-500 py-2">
-            No companions or familiars attached yet.
-          </p>
+          <p className="text-xs text-zinc-500 py-2">{t('noCompanionsYet')}</p>
         ) : (
           <div className="flex flex-col gap-4">
             {sheet.companions.map((comp) => {
@@ -264,6 +263,7 @@ export function CompanionsFormsPanel({
                 <CompanionSheetCard
                   key={comp.id}
                   companion={comp}
+                  sheetFa={sheet.fa}
                   ownerName={sheet.identity.name}
                   isDm={isDm}
                   statCardUrl={statUrl}
@@ -306,12 +306,9 @@ export function CompanionsFormsPanel({
           <div>
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200 flex items-center gap-2">
               <Flame className="w-4 h-4 text-violet-300" />
-              Transformations &amp; Alternative Forms ({sheet.forms.length})
+              {t('transformsTitle', { count: sheet.forms.length })}
             </h3>
-            <p className="text-[11px] text-zinc-400">
-              Wild Shape, Lycanthropy, Primordial Aspect, or Polymorph—activating a form applies its
-              AC and physical stats live!
-            </p>
+            <p className="text-[11px] text-zinc-400">{t('transformsSub')}</p>
           </div>
           <div className="flex items-center gap-2">
             {sheet.activeFormId && (
@@ -326,7 +323,7 @@ export function CompanionsFormsPanel({
                 }
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-400/50 text-emerald-200 text-xs font-semibold"
               >
-                <RotateCcw className="w-3.5 h-3.5" /> Revert Form
+                <RotateCcw className="w-3.5 h-3.5" /> {t('revertForm')}
               </button>
             )}
             <button
@@ -334,7 +331,7 @@ export function CompanionsFormsPanel({
               onClick={() => setShowAddForm((v) => !v)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 text-violet-100 text-xs font-semibold transition"
             >
-              <Plus className="w-3.5 h-3.5" /> Add Form
+              <Plus className="w-3.5 h-3.5" /> {t('addForm')}
             </button>
           </div>
         </div>
@@ -356,11 +353,13 @@ export function CompanionsFormsPanel({
               onChange={(e) => setFormKind(e.target.value as FormKind)}
               className="col-span-1 sm:col-span-3 rounded-lg bg-black/75 border border-violet-400/25 px-2 py-1.5 text-xs text-zinc-100"
             >
-              <option value="wildshape">Wild Shape</option>
-              <option value="transformation">Transformation</option>
-              <option value="lycanthropy">Lycanthropy</option>
-              <option value="primordial">Primordial Form</option>
-              <option value="disguise">Disguise</option>
+              <option value="wildshape">{isFa ? FORM_KIND_FA.wildshape : 'Wild Shape'}</option>
+              <option value="transformation">
+                {isFa ? FORM_KIND_FA.transformation : 'Transformation'}
+              </option>
+              <option value="lycanthropy">{isFa ? FORM_KIND_FA.lycanthropy : 'Lycanthropy'}</option>
+              <option value="primordial">{isFa ? FORM_KIND_FA.primordial : 'Primordial Form'}</option>
+              <option value="disguise">{isFa ? FORM_KIND_FA.disguise : 'Disguise'}</option>
             </select>
             <input
               type="number"
@@ -556,11 +555,9 @@ export function CompanionsFormsPanel({
           <div>
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
               <Layers className="w-4 h-4 text-amber-300" />
-              Multiclassing &amp; Progression (Total Level {computed.effectiveLevel})
+              {t('multiclassTitle', { lvl: computed.effectiveLevel })}
             </h3>
-            <p className="text-[11px] text-zinc-400">
-              Add multiple classes to auto-calculate total character level &amp; proficiency bonus.
-            </p>
+            <p className="text-[11px] text-zinc-400">{t('multiclassSub')}</p>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
@@ -579,7 +576,7 @@ export function CompanionsFormsPanel({
                   )
                 }
               />
-              Milestone Mode
+              {t('milestoneMode')}
             </label>
             {!sheet.identity.milestoneMode && (
               <input
@@ -642,7 +639,7 @@ export function CompanionsFormsPanel({
             type="submit"
             className="sm:col-span-2 rounded-lg bg-amber-500 text-black text-xs font-bold py-1.5"
           >
-            Add Class
+            {t('addClass')}
           </button>
         </form>
 
@@ -654,9 +651,13 @@ export function CompanionsFormsPanel({
                 className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/45 border border-amber-500/25 text-xs"
               >
                 <span className="font-semibold text-amber-100">
-                  {cls.name} {cls.level}
+                  {translateShortField(cls.name, lang)} {cls.level}
                 </span>
-                {cls.subclass && <span className="text-zinc-400">({cls.subclass})</span>}
+                {cls.subclass && (
+                  <span className="text-zinc-400">
+                    ({translateShortField(cls.subclass, lang)})
+                  </span>
+                )}
                 <span className="text-[10px] font-mono-num text-emerald-300">{cls.hitDie}</span>
                 <button
                   type="button"

@@ -10,8 +10,8 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { rollDiceExpression } from '../engine/dice';
 import { formatSigned } from '../engine/rulesEngine';
+import { useI18n } from '../i18n/I18nContext';
 import type { DiceRollRecord, RollMode } from '../types/codex';
 import { OrnateCard } from './FantasyArt';
 
@@ -32,8 +32,9 @@ export function DiceTray({
   isDm,
   onRollExpression,
 }: DiceTrayProps) {
+  const { isFa, t } = useI18n();
   const [customExpr, setCustomExpr] = useState('1d20+5');
-  const [customLabel, setCustomLabel] = useState('Custom Roll');
+  const [customLabel, setCustomLabel] = useState('');
   const [isSecret, setIsSecret] = useState(false);
   const [rolling, setRolling] = useState(false);
 
@@ -49,12 +50,8 @@ export function DiceTray({
   async function handleCustomSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!customExpr.trim()) return;
-    await triggerRoll(customExpr.trim(), customLabel.trim() || 'Custom Roll');
+    await triggerRoll(customExpr.trim(), customLabel.trim() || t('rollBtn'));
   }
-
-  const latest = rolls[0];
-  const latestOutcome = latest ? rollDiceExpression(latest.expression, latest.mode) : null;
-  void latestOutcome;
 
   return (
     <OrnateCard className="p-4 flex flex-col gap-4" glow="violet">
@@ -65,9 +62,9 @@ export function DiceTray({
           </div>
           <div>
             <h3 className="font-display text-sm font-bold tracking-wider uppercase text-amber-200">
-              Arcane Dice Tray
+              {t('diceTrayTitle')}
             </h3>
-            <p className="text-xs text-zinc-400">Live shared table log</p>
+            <p className="text-xs text-zinc-400">{t('diceTraySub')}</p>
           </div>
         </div>
 
@@ -80,10 +77,9 @@ export function DiceTray({
                 ? 'bg-violet-600/30 border-violet-400 text-violet-200'
                 : 'bg-zinc-900/70 border-zinc-700 text-zinc-400 hover:text-zinc-200'
             }`}
-            title="Hide this roll from players"
           >
             <EyeOff className="w-3.5 h-3.5" />
-            {isSecret ? 'DM Secret' : 'Public'}
+            {isSecret ? t('dmSecret') : t('publicRoll')}
           </button>
         )}
       </div>
@@ -100,7 +96,7 @@ export function DiceTray({
           }`}
         >
           <TrendingUp className="w-3.5 h-3.5" />
-          Adv
+          {t('advShort')}
         </button>
         <button
           type="button"
@@ -111,7 +107,7 @@ export function DiceTray({
               : 'text-zinc-400 hover:text-zinc-200'
           }`}
         >
-          Normal
+          {t('normalShort')}
         </button>
         <button
           type="button"
@@ -123,7 +119,7 @@ export function DiceTray({
           }`}
         >
           <TrendingDown className="w-3.5 h-3.5" />
-          Dis
+          {t('disShort')}
         </button>
       </div>
 
@@ -134,8 +130,8 @@ export function DiceTray({
             key={die}
             type="button"
             disabled={rolling}
-            onClick={() => triggerRoll(die, `${die.toUpperCase()} Roll`)}
-            className="py-2 px-2 rounded-lg bg-[#141620] hover:bg-amber-500/15 border border-amber-500/25 hover:border-amber-400/60 text-xs font-mono-num font-semibold text-amber-100 transition active:scale-95 disabled:opacity-50"
+            onClick={() => triggerRoll(die, `${die.toUpperCase()}`)}
+            className="min-h-[38px] py-2 px-2 rounded-lg bg-[#141620] hover:bg-amber-500/15 border border-amber-500/25 hover:border-amber-400/60 text-xs font-mono-num font-semibold text-amber-100 transition active:scale-95 disabled:opacity-50"
           >
             {die.replace('1', '')}
           </button>
@@ -149,14 +145,14 @@ export function DiceTray({
             type="text"
             value={customExpr}
             onChange={(e) => setCustomExpr(e.target.value)}
-            placeholder="e.g. 2d6+4"
+            placeholder="2d6+4"
             className="w-28 rounded-lg bg-black/50 border border-amber-500/25 px-2.5 py-1.5 text-xs font-mono-num text-amber-100 focus:outline-none focus:border-amber-400"
           />
           <input
             type="text"
             value={customLabel}
             onChange={(e) => setCustomLabel(e.target.value)}
-            placeholder="Label (e.g. Greatsword)"
+            placeholder={t('customRollPlaceholder')}
             className="flex-1 min-w-0 rounded-lg bg-black/50 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-400"
           />
           <button
@@ -165,7 +161,7 @@ export function DiceTray({
             className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-black font-semibold text-xs flex items-center gap-1 transition disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
-            Roll
+            {t('rollBtn')}
           </button>
         </div>
       </form>
@@ -176,16 +172,14 @@ export function DiceTray({
       <div className="flex items-center justify-between text-xs text-zinc-400">
         <span className="flex items-center gap-1.5 font-medium text-amber-200/80">
           <History className="w-3.5 h-3.5" />
-          Recent Table Rolls
+          {t('recentRolls')}
         </span>
-        <span>{rolls.length} logged</span>
+        <span>{t('loggedCount', { count: rolls.length })}</span>
       </div>
 
-      <div className="flex flex-col gap-2 max-h-[340px] overflow-y-auto pr-1">
+      <div className="flex flex-col gap-2 max-h-[340px] overflow-y-auto pe-1">
         {rolls.length === 0 && (
-          <div className="text-center py-6 text-xs text-zinc-500">
-            Click any ability, skill, saving throw, or die above to cast your first roll.
-          </div>
+          <div className="text-center py-6 text-xs text-zinc-500">{t('noRollsYet')}</div>
         )}
 
         {rolls.map((roll) => {
@@ -218,17 +212,17 @@ export function DiceTray({
                     </span>
                     {roll.is_secret && (
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 text-[10px] border border-violet-400/40">
-                        <EyeOff className="w-2.5 h-2.5" /> Secret
+                        <EyeOff className="w-2.5 h-2.5" /> {t('secretBadge')}
                       </span>
                     )}
                     {isNat20 && (
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                        <Sparkles className="w-2.5 h-2.5" /> NAT 20
+                        <Sparkles className="w-2.5 h-2.5" /> {isFa ? '۲۰ طبیعی!' : 'NAT 20'}
                       </span>
                     )}
                     {isNat1 && (
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-bold">
-                        <ShieldAlert className="w-2.5 h-2.5" /> NAT 1
+                        <ShieldAlert className="w-2.5 h-2.5" /> {isFa ? '۱ طبیعی' : 'NAT 1'}
                       </span>
                     )}
                   </div>

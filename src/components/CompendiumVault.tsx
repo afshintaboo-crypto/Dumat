@@ -27,6 +27,13 @@ import type {
   HomebrewEntryRow,
 } from '../types/compendium';
 import { OrnateCard } from './FantasyArt';
+import {
+  ABILITY_FA,
+  translateDamageType,
+  translateSchool,
+  translateShortField,
+} from '../i18n/dndTerms';
+import { useI18n } from '../i18n/I18nContext';
 
 interface CompendiumVaultProps {
   isDm: boolean;
@@ -53,26 +60,26 @@ interface CompendiumVaultProps {
   onDeleteHomebrew: (id: string) => Promise<void>;
 }
 
-const KIND_FILTERS: Array<{ id: 'all' | CompendiumKind; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'class', label: 'Classes' },
-  { id: 'race', label: 'Races' },
-  { id: 'spell', label: 'Spells' },
-  { id: 'weapon', label: 'Weapons' },
-  { id: 'armor', label: 'Armor' },
-  { id: 'item', label: 'Items' },
-  { id: 'feat', label: 'Feats' },
-  { id: 'blessing', label: 'Blessings' },
-  { id: 'curse', label: 'Curses' },
+const KIND_FILTERS: Array<{ id: 'all' | CompendiumKind; label: string; faLabel: string }> = [
+  { id: 'all', label: 'All', faLabel: 'همه' },
+  { id: 'class', label: 'Classes', faLabel: 'کلاس‌ها' },
+  { id: 'race', label: 'Races', faLabel: 'نژادها' },
+  { id: 'spell', label: 'Spells', faLabel: 'جادوها' },
+  { id: 'weapon', label: 'Weapons', faLabel: 'سلاح‌ها' },
+  { id: 'armor', label: 'Armor', faLabel: 'زره‌ها' },
+  { id: 'item', label: 'Items', faLabel: 'آیتم‌ها' },
+  { id: 'feat', label: 'Feats', faLabel: 'استعدادها' },
+  { id: 'blessing', label: 'Blessings', faLabel: 'برکت‌ها' },
+  { id: 'curse', label: 'Curses', faLabel: 'نفرین‌ها' },
 ];
 
 const ORIGIN_FILTERS = [
-  { id: 'all', label: 'All Sources' },
-  { id: 'official-srd', label: 'Official 5e SRD' },
-  { id: 'open-ogl', label: 'Open 5e / OGL' },
-  { id: 'unofficial-homebrew', label: 'Unofficial / Wiki Balanced' },
-  { id: 'limited-firearms', label: 'Limited Firearms' },
-  { id: 'campaign-forge', label: 'My Campaign Forge' },
+  { id: 'all', label: 'All Sources', faLabel: 'همه منابع' },
+  { id: 'official-srd', label: 'Official 5e SRD', faLabel: 'مرجع رسمی 5e SRD' },
+  { id: 'open-ogl', label: 'Open 5e / OGL', faLabel: 'محتوای باز OGL' },
+  { id: 'unofficial-homebrew', label: 'Unofficial / Wiki Balanced', faLabel: 'هوم‌برو متعادل‌شده' },
+  { id: 'limited-firearms', label: 'Limited Firearms', faLabel: 'سلاح‌های گرم محدود' },
+  { id: 'campaign-forge', label: 'My Campaign Forge', faLabel: 'کارگاه کمپین من' },
 ] as const;
 
 const MOD_TARGETS: Array<{ value: ModifierTarget; label: string }> = [
@@ -124,6 +131,7 @@ export function CompendiumVault({
   onSaveHomebrew,
   onDeleteHomebrew,
 }: CompendiumVaultProps) {
+  const { lang, isFa, t, trCompendium, compendiumFaLoaded } = useI18n();
   const [staticCatalog, setStaticCatalog] = useState<CompendiumEntry[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [search, setSearch] = useState('');
@@ -211,14 +219,23 @@ export function CompendiumVault({
         return false;
       }
       if (!q) return true;
-      return (
+      if (
         entry.name.toLowerCase().includes(q) ||
         entry.source.toLowerCase().includes(q) ||
         entry.summary.toLowerCase().includes(q) ||
-        entry.tags.some((t) => t.toLowerCase().includes(q))
-      );
+        entry.tags.some((tg) => tg.toLowerCase().includes(q))
+      ) {
+        return true;
+      }
+      if (isFa) {
+        const tr = trCompendium(entry);
+        return (
+          tr.name.toLowerCase().includes(q) || tr.summary.toLowerCase().includes(q)
+        );
+      }
+      return false;
     });
-  }, [mergedCatalog, kindFilter, originFilter, search]);
+  }, [mergedCatalog, kindFilter, originFilter, search, isFa, trCompendium, compendiumFaLoaded]);
 
   const activeEntry =
     mergedCatalog.find((e) => e.id === selectedId) ?? filtered[0] ?? null;
@@ -361,12 +378,14 @@ export function CompendiumVault({
           </div>
           <div>
             <h2 className="font-display text-lg sm:text-xl font-bold text-amber-100">
-              Grand Compendium &amp; Homebrew Forge
+              {t('compendiumTitle')}
             </h2>
             <p className="text-xs text-zinc-400">
               {loadingCatalog
-                ? 'Loading 2,700+ official & community entries...'
-                : `${mergedCatalog.length.toLocaleString()} interactive classes, races, spells, weapons, armor, items & blessings`}
+                ? t('loadingCatalog')
+                : isFa
+                  ? `${mergedCatalog.length.toLocaleString()} مورد تعاملی (کلاس، نژاد، جادو، سلاح، زره، آیتم و برکت)`
+                  : `${mergedCatalog.length.toLocaleString()} interactive classes, races, spells, weapons, armor, items & blessings`}
             </p>
           </div>
         </div>
@@ -379,7 +398,7 @@ export function CompendiumVault({
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-violet-600/30 hover:bg-violet-600/45 border border-violet-400/50 text-violet-100 text-xs font-semibold transition"
             >
               <Hammer className="w-3.5 h-3.5 text-amber-300" />
-              {showForge ? 'Close Forge' : 'Forge Custom Homebrew'}
+              {showForge ? t('closeBtn') : t('forgeCustom')}
             </button>
           )}
           {onClose && (
@@ -387,7 +406,7 @@ export function CompendiumVault({
               type="button"
               onClick={onClose}
               className="p-2 rounded-lg bg-black/50 border border-zinc-700 text-zinc-300 hover:text-white"
-              title="Close Compendium"
+              title={t('closeBtn')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -692,13 +711,13 @@ export function CompendiumVault({
       <div className="flex flex-col gap-2.5">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
           <div className="sm:col-span-7 relative">
-            <Search className="w-4 h-4 text-amber-300/70 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-amber-300/70 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search classes, races, spells, weapons, firearms, blessings..."
-              className="w-full rounded-lg bg-black/55 border border-amber-500/25 pl-9 pr-3 py-2 text-xs text-amber-100 focus:outline-none focus:border-amber-400"
+              placeholder={t('searchCompendium')}
+              className="w-full rounded-lg bg-black/55 border border-amber-500/25 ps-9 pe-3 py-2 text-xs text-amber-100 focus:outline-none focus:border-amber-400"
             />
           </div>
           <select
@@ -710,7 +729,7 @@ export function CompendiumVault({
           >
             {ORIGIN_FILTERS.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.label}
+                {isFa ? o.faLabel : o.label}
               </option>
             ))}
           </select>
@@ -728,7 +747,7 @@ export function CompendiumVault({
                   : 'bg-black/40 border-zinc-800 text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              {kf.label}
+              {isFa ? kf.faLabel : kf.label}
             </button>
           ))}
         </div>
@@ -737,18 +756,25 @@ export function CompendiumVault({
       {/* RESULTS LIST + INTERACTIVE INSPECTOR */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Scrollable Results (capped at 80 visible for instant typing) */}
-        <div className="lg:col-span-5 flex flex-col gap-1.5 max-h-[460px] overflow-y-auto pr-1">
+        <div className="lg:col-span-5 flex flex-col gap-1.5 max-h-[460px] overflow-y-auto pe-1">
           <div className="text-[11px] text-zinc-400 px-1">
-            Showing {Math.min(filtered.length, 80)} of {filtered.length.toLocaleString()} matches
+            {isFa
+              ? `نمایش ${Math.min(filtered.length, 80)} از ${filtered.length.toLocaleString()} مورد`
+              : `Showing ${Math.min(filtered.length, 80)} of ${filtered.length.toLocaleString()} matches`}
           </div>
+          {filtered.length === 0 && (
+            <div className="text-xs text-zinc-500 p-4 text-center">{t('noMatches')}</div>
+          )}
           {filtered.slice(0, 80).map((entry) => {
             const isSel = activeEntry?.id === entry.id;
+            const tr = trCompendium(entry);
+            const kfMatch = KIND_FILTERS.find((k) => k.id === entry.kind);
             return (
               <button
                 key={entry.id}
                 type="button"
                 onClick={() => setSelectedId(entry.id)}
-                className={`text-left rounded-xl p-2.5 border transition flex items-start justify-between gap-2 ${
+                className={`text-start rounded-xl p-2.5 border transition flex items-start justify-between gap-2 ${
                   isSel
                     ? 'bg-amber-500/15 border-amber-400/70'
                     : 'bg-black/40 border-amber-500/10 hover:border-amber-400/35'
@@ -760,16 +786,17 @@ export function CompendiumVault({
                   </span>
                   <div className="min-w-0">
                     <div className="font-semibold text-xs text-amber-100 truncate">
-                      {entry.name}
+                      {tr.name}
                     </div>
                     <div className="text-[10px] text-zinc-400 truncate">
-                      {entry.kind.toUpperCase()} • {entry.source}
+                      {isFa ? kfMatch?.faLabel ?? entry.kind : entry.kind.toUpperCase()} •{' '}
+                      {entry.source}
                     </div>
                   </div>
                 </div>
                 {entry.weaponData?.isFirearm && (
                   <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 text-[9px] font-bold shrink-0">
-                    Firearm
+                    {isFa ? 'سلاح گرم' : 'Firearm'}
                   </span>
                 )}
               </button>
@@ -780,227 +807,316 @@ export function CompendiumVault({
         {/* Right: Active Entry Details & Cross-System Application */}
         <div className="lg:col-span-7">
           {activeEntry ? (
-            <div className="rounded-xl bg-black/50 border border-amber-500/25 p-4 flex flex-col gap-3 h-full justify-between">
-              <div className="flex flex-col gap-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <KindIcon kind={activeEntry.kind} />
-                      <h3 className="font-display text-xl font-bold text-amber-100">
-                        {activeEntry.name}
-                      </h3>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase bg-violet-500/20 text-violet-200 border border-violet-400/35">
-                        {activeEntry.origin === 'official-srd'
-                          ? 'Official 5e SRD'
-                          : activeEntry.origin === 'open-ogl'
-                            ? 'Open 5e OGL'
-                            : activeEntry.origin === 'campaign-forge'
-                              ? 'Campaign Forge'
-                              : 'Unofficial / Balanced'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-400 mt-0.5">{activeEntry.source}</p>
-                  </div>
+            (() => {
+              const trActive = trCompendium(activeEntry);
+              return (
+                <div className="rounded-xl bg-black/50 border border-amber-500/25 p-4 flex flex-col gap-3 h-full justify-between">
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <KindIcon kind={activeEntry.kind} />
+                          <h3 className="font-display text-xl font-bold text-amber-100">
+                            {trActive.name}
+                          </h3>
+                          {isFa &&
+                            trActive.name !== activeEntry.name &&
+                            !trActive.name.toLowerCase().includes(activeEntry.name.toLowerCase()) && (
+                              <span className="text-xs text-zinc-400">({activeEntry.name})</span>
+                            )}
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase bg-violet-500/20 text-violet-200 border border-violet-400/35">
+                            {activeEntry.origin === 'official-srd'
+                              ? isFa
+                                ? 'مرجع 5e SRD'
+                                : 'Official 5e SRD'
+                              : activeEntry.origin === 'open-ogl'
+                                ? isFa
+                                  ? 'محتوای باز OGL'
+                                  : 'Open 5e OGL'
+                                : activeEntry.origin === 'campaign-forge'
+                                  ? isFa
+                                    ? 'کارگاه کمپین'
+                                    : 'Campaign Forge'
+                                  : isFa
+                                    ? 'هوم‌برو متعادل'
+                                    : 'Unofficial / Balanced'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-400 mt-0.5">{activeEntry.source}</p>
+                      </div>
 
-                  {isDm && activeEntry.origin === 'campaign-forge' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void onDeleteHomebrew(activeEntry.id.replace(/^forge-/, ''))
-                      }
-                      className="p-1.5 rounded bg-rose-950/50 border border-rose-500/30 text-rose-300 hover:bg-rose-900/60"
-                      title="Delete custom homebrew entry"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                <p className="font-lore text-sm text-zinc-200 leading-relaxed">
-                  {activeEntry.summary}
-                </p>
-
-                {/* Mechanical Preview */}
-                {activeEntry.classData && (
-                  <div className="rounded-lg bg-black/45 border border-amber-500/15 p-3 flex flex-col gap-2 text-xs">
-                    <div className="flex flex-wrap gap-3 text-amber-200">
-                      <span>Hit Die: <strong>{activeEntry.classData.hitDie}</strong></span>
-                      <span>
-                        Saves:{' '}
-                        <strong>
-                          {activeEntry.classData.savingThrows.map((s) => s.toUpperCase()).join(', ') ||
-                            'None'}
-                        </strong>
-                      </span>
-                      <span>
-                        Casting:{' '}
-                        <strong>
-                          {activeEntry.classData.spellcastingAbility?.toUpperCase() ?? 'Martial'}
-                        </strong>
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                      <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
-                        Class Level to Apply
-                        <input
-                          type="number"
-                          min={1}
-                          max={20}
-                          value={classLevel}
-                          onChange={(e) => setClassLevel(e.target.value)}
-                          className="rounded bg-black/60 border border-amber-500/25 px-2.5 py-1 font-mono-num text-xs text-amber-100"
-                        />
-                      </label>
-                      {activeEntry.classData.subclasses.length > 0 && (
-                        <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
-                          Subclass / Archetype
-                          <select
-                            value={subclassName}
-                            onChange={(e) => setSubclassName(e.target.value)}
-                            className="rounded bg-black/75 border border-amber-500/25 px-2 py-1 text-xs text-zinc-100"
-                          >
-                            <option value="">(None / Choose Later)</option>
-                            {activeEntry.classData.subclasses.map((sc) => (
-                              <option key={sc.name} value={sc.name}>
-                                {sc.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                      {isDm && activeEntry.origin === 'campaign-forge' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void onDeleteHomebrew(activeEntry.id.replace(/^forge-/, ''))
+                          }
+                          className="p-1.5 rounded bg-rose-950/50 border border-rose-500/30 text-rose-300 hover:bg-rose-900/60"
+                          title={isFa ? 'حذف مورد سفارشی' : 'Delete custom homebrew entry'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       )}
                     </div>
-                  </div>
-                )}
 
-                {activeEntry.raceData && (
-                  <div className="rounded-lg bg-black/45 border border-emerald-500/20 p-3 flex flex-col gap-2 text-xs">
-                    <div className="flex flex-wrap gap-3 text-emerald-200">
-                      <span>Speed: <strong>{activeEntry.raceData.speed} ft</strong></span>
-                      <span>Size: <strong>{activeEntry.raceData.size}</strong></span>
-                      <span>Vision: <strong>{activeEntry.raceData.vision}</strong></span>
-                    </div>
-                    {activeEntry.raceData.asi.length > 0 && (
-                      <div className="text-amber-200">
-                        Auto ASIs:{' '}
-                        {activeEntry.raceData.asi
-                          .map((a) => `${a.ability.toUpperCase()} ${formatSigned(a.value)}`)
-                          .join(', ')}
+                    <p className="font-lore text-sm text-zinc-200 leading-relaxed whitespace-pre-line">
+                      {trActive.summary}
+                    </p>
+
+                    {/* Mechanical Preview */}
+                    {activeEntry.classData && (
+                      <div className="rounded-lg bg-black/45 border border-amber-500/15 p-3 flex flex-col gap-2 text-xs">
+                        <div className="flex flex-wrap gap-3 text-amber-200">
+                          <span>
+                            {isFa ? 'تاس جان:' : 'Hit Die:'}{' '}
+                            <strong className="font-mono-num">{activeEntry.classData.hitDie}</strong>
+                          </span>
+                          <span>
+                            {isFa ? 'نجات‌ها:' : 'Saves:'}{' '}
+                            <strong>
+                              {activeEntry.classData.savingThrows
+                                .map((s) => (isFa ? ABILITY_FA[s]?.short ?? s : s.toUpperCase()))
+                                .join(', ') || (isFa ? 'هیچ' : 'None')}
+                            </strong>
+                          </span>
+                          <span>
+                            {isFa ? 'جادوگری:' : 'Casting:'}{' '}
+                            <strong>
+                              {activeEntry.classData.spellcastingAbility
+                                ? isFa
+                                  ? ABILITY_FA[activeEntry.classData.spellcastingAbility]?.label
+                                  : activeEntry.classData.spellcastingAbility.toUpperCase()
+                                : isFa
+                                  ? 'رزمی'
+                                  : 'Martial'}
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                          <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                            {isFa ? 'سطح کلاس برای اعمال' : 'Class Level to Apply'}
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              value={classLevel}
+                              onChange={(e) => setClassLevel(e.target.value)}
+                              className="rounded bg-black/60 border border-amber-500/25 px-2.5 py-1 font-mono-num text-xs text-amber-100"
+                            />
+                          </label>
+                          {activeEntry.classData.subclasses.length > 0 && (
+                            <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                              {isFa ? 'زیرکلاس / گرایش' : 'Subclass / Archetype'}
+                              <select
+                                value={subclassName}
+                                onChange={(e) => setSubclassName(e.target.value)}
+                                className="rounded bg-black/75 border border-amber-500/25 px-2 py-1 text-xs text-zinc-100"
+                              >
+                                <option value="">
+                                  {isFa ? '(بعداً انتخاب شود)' : '(None / Choose Later)'}
+                                </option>
+                                {activeEntry.classData.subclasses.map((sc) => (
+                                  <option key={sc.name} value={sc.name}>
+                                    {translateShortField(sc.name, lang)}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                        </div>
                       </div>
                     )}
-                    {(activeEntry.raceData.subraces?.length ?? 0) > 0 && (
-                      <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
-                        Subrace (optional)
+
+                    {activeEntry.raceData && (
+                      <div className="rounded-lg bg-black/45 border border-emerald-500/20 p-3 flex flex-col gap-2 text-xs">
+                        <div className="flex flex-wrap gap-3 text-emerald-200">
+                          <span>
+                            {t('speed')}:{' '}
+                            <strong className="font-mono-num">
+                              {activeEntry.raceData.speed} {isFa ? 'فوت' : 'ft'}
+                            </strong>
+                          </span>
+                          <span>
+                            {isFa ? 'اندازه:' : 'Size:'}{' '}
+                            <strong>{translateShortField(activeEntry.raceData.size, lang)}</strong>
+                          </span>
+                          <span>
+                            {isFa ? 'بینایی:' : 'Vision:'}{' '}
+                            <strong>{translateShortField(activeEntry.raceData.vision, lang)}</strong>
+                          </span>
+                        </div>
+                        {activeEntry.raceData.asi.length > 0 && (
+                          <div className="text-amber-200">
+                            {isFa ? 'پاداش توانایی‌ها:' : 'Auto ASIs:'}{' '}
+                            {activeEntry.raceData.asi
+                              .map(
+                                (a) =>
+                                  `${isFa ? ABILITY_FA[a.ability]?.short ?? a.ability : a.ability.toUpperCase()} ${formatSigned(a.value)}`,
+                              )
+                              .join(', ')}
+                          </div>
+                        )}
+                        {(activeEntry.raceData.subraces?.length ?? 0) > 0 && (
+                          <label className="flex flex-col gap-1 text-[11px] text-zinc-400">
+                            {isFa ? 'زیرنژاد (اختیاری)' : 'Subrace (optional)'}
+                            <select
+                              value={subraceName}
+                              onChange={(e) => setSubraceName(e.target.value)}
+                              className="rounded bg-black/75 border border-emerald-500/25 px-2 py-1 text-xs text-zinc-100"
+                            >
+                              <option value="">{trActive.name}</option>
+                              {activeEntry.raceData.subraces!.map((sr) => (
+                                <option key={sr.name} value={sr.name}>
+                                  {translateShortField(sr.name, lang)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                    )}
+
+                    {activeEntry.weaponData && (
+                      <div className="rounded-lg bg-black/45 border border-rose-500/20 p-3 text-xs text-zinc-200 flex flex-wrap gap-3">
+                        <span>
+                          {t('dmgBtn')}:{' '}
+                          <strong className="text-rose-200">
+                            <span className="font-mono-num">{activeEntry.weaponData.damageDice}</span>{' '}
+                            {translateDamageType(activeEntry.weaponData.damageType, lang)}
+                          </strong>
+                        </span>
+                        <span>
+                          {isFa ? 'برد:' : 'Range:'}{' '}
+                          <strong>{translateShortField(activeEntry.weaponData.range, lang)}</strong>
+                        </span>
+                        <span>
+                          {isFa ? 'توانایی:' : 'Ability:'}{' '}
+                          <strong>
+                            {isFa
+                              ? ABILITY_FA[activeEntry.weaponData.attackAbility]?.label ??
+                                activeEntry.weaponData.attackAbility
+                              : activeEntry.weaponData.attackAbility.toUpperCase()}
+                          </strong>
+                        </span>
+                        {activeEntry.weaponData.properties.length > 0 && (
+                          <div className="w-full text-[11px] text-amber-200/80">
+                            {isFa ? 'ویژگی‌ها:' : 'Properties:'}{' '}
+                            {activeEntry.weaponData.properties
+                              .map((p) => translateShortField(p, lang))
+                              .join(', ')}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeEntry.armorData && (
+                      <div className="rounded-lg bg-black/45 border border-amber-500/20 p-3 text-xs text-amber-100 flex flex-wrap gap-3">
+                        <span>
+                          {isFa ? 'دسته:' : 'Category:'}{' '}
+                          <strong>{translateShortField(activeEntry.armorData.category, lang)}</strong>
+                        </span>
+                        <span>
+                          AC: <strong className="font-mono-num">{activeEntry.armorData.baseAc}</strong>
+                          {activeEntry.armorData.plusDex ? (isFa ? ' + چابکی' : ' + DEX') : ''}
+                        </span>
+                        {activeEntry.armorData.stealthDisadvantage && (
+                          <span className="text-rose-300">
+                            {isFa ? 'نامساعدی در مخفی‌کاری' : 'Stealth Disadvantage'}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {activeEntry.spellData && (
+                      <div className="rounded-lg bg-black/45 border border-violet-400/25 p-3 text-xs text-violet-100 flex flex-wrap gap-3">
+                        <span>
+                          {isFa ? 'سطح:' : 'Level:'}{' '}
+                          <strong>
+                            {activeEntry.spellData.level === 0
+                              ? t('cantrip')
+                              : t('levelN', { lvl: activeEntry.spellData.level })}
+                          </strong>
+                        </span>
+                        <span>
+                          {isFa ? 'مکتب:' : 'School:'}{' '}
+                          <strong>{translateSchool(activeEntry.spellData.school, lang)}</strong>
+                        </span>
+                        <span>
+                          {isFa ? 'زمان اجرا:' : 'Time:'}{' '}
+                          <strong>
+                            {translateShortField(activeEntry.spellData.castingTime, lang)}
+                          </strong>
+                        </span>
+                        <span>
+                          {isFa ? 'برد:' : 'Range:'}{' '}
+                          <strong>{translateShortField(activeEntry.spellData.range, lang)}</strong>
+                        </span>
+                        <span>
+                          {isFa ? 'مدت:' : 'Duration:'}{' '}
+                          <strong>
+                            {translateShortField(activeEntry.spellData.duration, lang)}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* APPLY / GRANT TO CHARACTER FOOTER */}
+                  <div className="pt-3 border-t border-amber-500/20 flex flex-col gap-2">
+                    {grantFeedback && (
+                      <div className="text-xs text-emerald-300 font-semibold">{grantFeedback}</div>
+                    )}
+
+                    {characters.length === 0 ? (
+                      <p className="text-xs text-zinc-400">
+                        {isFa
+                          ? 'ابتدا یک شخصیت بسازید یا به بازیکن اختصاص دهید تا موارد دانشنامه را اعمال کنید.'
+                          : 'Create or assign a character first to apply entries from the Compendium.'}
+                      </p>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                         <select
-                          value={subraceName}
-                          onChange={(e) => setSubraceName(e.target.value)}
-                          className="rounded bg-black/75 border border-emerald-500/25 px-2 py-1 text-xs text-zinc-100"
+                          value={targetCharId}
+                          onChange={(e) => setTargetCharId(e.target.value)}
+                          className="flex-1 rounded-lg bg-black/75 border border-amber-500/30 px-3 py-2 text-xs text-amber-100"
                         >
-                          <option value="">Base {activeEntry.name}</option>
-                          {activeEntry.raceData.subraces!.map((sr) => (
-                            <option key={sr.name} value={sr.name}>
-                              {sr.name}
+                          {characters.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {isFa ? 'هدف:' : 'Target:'} {c.name} (
+                              {t('lvlShort', { lvl: c.sheet.identity.level })})
                             </option>
                           ))}
                         </select>
-                      </label>
-                    )}
-                  </div>
-                )}
-
-                {activeEntry.weaponData && (
-                  <div className="rounded-lg bg-black/45 border border-rose-500/20 p-3 text-xs text-zinc-200 flex flex-wrap gap-3">
-                    <span>
-                      Damage:{' '}
-                      <strong className="text-rose-200 font-mono-num">
-                        {activeEntry.weaponData.damageDice} {activeEntry.weaponData.damageType}
-                      </strong>
-                    </span>
-                    <span>Range: <strong>{activeEntry.weaponData.range}</strong></span>
-                    <span>
-                      Ability: <strong>{activeEntry.weaponData.attackAbility.toUpperCase()}</strong>
-                    </span>
-                    {activeEntry.weaponData.properties.length > 0 && (
-                      <div className="w-full text-[11px] text-amber-200/80">
-                        Properties: {activeEntry.weaponData.properties.join(', ')}
+                        <button
+                          type="button"
+                          disabled={applying}
+                          onClick={handleApplyEntry}
+                          className="px-4 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-black font-bold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {applying
+                            ? isFa
+                              ? 'در حال اعمال...'
+                              : 'Applying...'
+                            : isDm
+                              ? isFa
+                                ? 'اعطا و اطلاع به بازیکن'
+                                : 'Bestow & Notify Player'
+                              : isFa
+                                ? 'افزودن به برگه من'
+                                : 'Apply to My Sheet'}
+                        </button>
                       </div>
                     )}
                   </div>
-                )}
-
-                {activeEntry.armorData && (
-                  <div className="rounded-lg bg-black/45 border border-amber-500/20 p-3 text-xs text-amber-100 flex flex-wrap gap-3">
-                    <span>Category: <strong>{activeEntry.armorData.category}</strong></span>
-                    <span>
-                      AC: <strong className="font-mono-num">{activeEntry.armorData.baseAc}</strong>
-                      {activeEntry.armorData.plusDex ? ' + DEX' : ''}
-                    </span>
-                    {activeEntry.armorData.stealthDisadvantage && (
-                      <span className="text-rose-300">Stealth Disadvantage</span>
-                    )}
-                  </div>
-                )}
-
-                {activeEntry.spellData && (
-                  <div className="rounded-lg bg-black/45 border border-violet-400/25 p-3 text-xs text-violet-100 flex flex-wrap gap-3">
-                    <span>
-                      Level:{' '}
-                      <strong>
-                        {activeEntry.spellData.level === 0
-                          ? 'Cantrip'
-                          : `Level ${activeEntry.spellData.level}`}
-                      </strong>
-                    </span>
-                    <span>School: <strong>{activeEntry.spellData.school}</strong></span>
-                    <span>Time: <strong>{activeEntry.spellData.castingTime}</strong></span>
-                    <span>Range: <strong>{activeEntry.spellData.range}</strong></span>
-                    <span>Duration: <strong>{activeEntry.spellData.duration}</strong></span>
-                  </div>
-                )}
-              </div>
-
-              {/* APPLY / GRANT TO CHARACTER FOOTER */}
-              <div className="pt-3 border-t border-amber-500/20 flex flex-col gap-2">
-                {grantFeedback && (
-                  <div className="text-xs text-emerald-300 font-semibold">{grantFeedback}</div>
-                )}
-
-                {characters.length === 0 ? (
-                  <p className="text-xs text-zinc-400">
-                    Create or assign a character first to apply entries from the Compendium.
-                  </p>
-                ) : (
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <select
-                      value={targetCharId}
-                      onChange={(e) => setTargetCharId(e.target.value)}
-                      className="flex-1 rounded-lg bg-black/75 border border-amber-500/30 px-3 py-2 text-xs text-amber-100"
-                    >
-                      {characters.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Target: {c.name} (Lvl {c.sheet.identity.level})
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={applying}
-                      onClick={handleApplyEntry}
-                      className="px-4 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-black font-bold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      {applying
-                        ? 'Applying...'
-                        : isDm
-                          ? 'Bestow & Notify Player'
-                          : 'Apply to My Sheet'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+                </div>
+              );
+            })()
           ) : (
             <div className="rounded-xl bg-black/40 border border-zinc-800 p-8 text-center text-xs text-zinc-500">
-              Select any item from the list to inspect its mechanics and apply it interactively.
+              {isFa
+                ? 'یک مورد را از فهرست انتخاب کنید تا جزئیات آن را ببینید و به برگه شخصیت اضافه کنید.'
+                : 'Select any item from the list to inspect its mechanics and apply it interactively.'}
             </div>
           )}
         </div>

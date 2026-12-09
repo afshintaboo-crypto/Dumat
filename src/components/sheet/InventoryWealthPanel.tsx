@@ -17,6 +17,8 @@ import type {
   ItemCategory,
 } from '../../types/codex';
 import { OrnateCard } from '../FantasyArt';
+import { ITEM_CATEGORY_FA, translateRarity } from '../../i18n/dndTerms';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface InventoryWealthPanelProps {
   sheet: CharacterSheet;
@@ -28,12 +30,12 @@ interface InventoryWealthPanelProps {
   ) => void;
 }
 
-const COINS: Array<{ key: keyof CurrencyPouch; label: string; color: string }> = [
-  { key: 'pp', label: 'PP', color: 'text-zinc-200 border-zinc-400/40' },
-  { key: 'gp', label: 'GP', color: 'text-amber-300 border-amber-400/50' },
-  { key: 'ep', label: 'EP', color: 'text-cyan-200 border-cyan-400/40' },
-  { key: 'sp', label: 'SP', color: 'text-slate-300 border-slate-400/40' },
-  { key: 'cp', label: 'CP', color: 'text-orange-300 border-orange-400/40' },
+const COINS: Array<{ key: keyof CurrencyPouch; label: string; faLabel: string; color: string }> = [
+  { key: 'pp', label: 'PP', faLabel: 'پلاتین', color: 'text-zinc-200 border-zinc-400/40' },
+  { key: 'gp', label: 'GP', faLabel: 'طلا', color: 'text-amber-300 border-amber-400/50' },
+  { key: 'ep', label: 'EP', faLabel: 'الکتروم', color: 'text-cyan-200 border-cyan-400/40' },
+  { key: 'sp', label: 'SP', faLabel: 'نقره', color: 'text-slate-300 border-slate-400/40' },
+  { key: 'cp', label: 'CP', faLabel: 'مس', color: 'text-orange-300 border-orange-400/40' },
 ];
 
 export function InventoryWealthPanel({
@@ -41,6 +43,7 @@ export function InventoryWealthPanel({
   computed,
   onUpdateSheet,
 }: InventoryWealthPanelProps) {
+  const { lang, isFa, t, trEntry } = useI18n();
   const [filterCat, setFilterCat] = useState<'all' | ItemCategory>('all');
   const [showAddItem, setShowAddItem] = useState(false);
   const [itemName, setItemName] = useState('');
@@ -93,7 +96,7 @@ export function InventoryWealthPanel({
         <OrnateCard className="lg:col-span-8 p-4" glow="gold">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 mb-3 flex items-center gap-2">
             <Coins className="w-4 h-4 text-amber-300" />
-            Coin Pouch &amp; Wealth
+            {t('coinPouchTitle')}
           </h3>
           <div className="grid grid-cols-5 gap-2">
             {COINS.map((coin) => (
@@ -101,7 +104,9 @@ export function InventoryWealthPanel({
                 key={coin.key}
                 className={`rounded-xl bg-black/45 border p-2.5 text-center ${coin.color}`}
               >
-                <div className="text-[11px] font-display font-bold uppercase">{coin.label}</div>
+                <div className="text-[11px] font-display font-bold uppercase">
+                  {isFa ? coin.faLabel : coin.label}
+                </div>
                 <input
                   type="number"
                   min={0}
@@ -127,7 +132,7 @@ export function InventoryWealthPanel({
           <div className="flex items-center justify-between">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200 flex items-center gap-2">
               <Gem className="w-4 h-4 text-violet-300" />
-              Attunement
+              {t('attunementTitle')}
             </h3>
             <span className="font-mono-num text-sm font-bold text-amber-200">
               {computed.attunementUsed} / {computed.attunementMax}
@@ -146,9 +151,9 @@ export function InventoryWealthPanel({
             ))}
           </div>
           <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Carried Weight: {totalWeight.toFixed(1)} lb</span>
+            <span>{t('carriedWeight', { weight: totalWeight.toFixed(1) })}</span>
             <label className="flex items-center gap-1">
-              Max:
+              {isFa ? 'حداکثر:' : 'Max:'}
               <input
                 type="number"
                 min={0}
@@ -160,7 +165,9 @@ export function InventoryWealthPanel({
                     (prev) => ({
                       ...prev,
                       attunementMaxOverride:
-                        e.target.value === '' ? null : Math.max(0, Math.trunc(Number(e.target.value))),
+                        e.target.value === ''
+                          ? null
+                          : Math.max(0, Math.trunc(Number(e.target.value))),
                     }),
                     'Updated max attunement slots',
                   )
@@ -177,7 +184,7 @@ export function InventoryWealthPanel({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
             <Backpack className="w-4 h-4 text-emerald-300" />
-            Equipment, Magic Items &amp; Loot ({sheet.inventory.length})
+            {t('equipmentTitle', { count: sheet.inventory.length })}
           </h3>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -186,20 +193,20 @@ export function InventoryWealthPanel({
               onChange={(e) => setFilterCat(e.target.value as 'all' | ItemCategory)}
               className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200"
             >
-              <option value="all">All Categories</option>
-              <option value="weapon">Weapons</option>
-              <option value="armor">Armor</option>
-              <option value="magic">Magic Items</option>
-              <option value="consumable">Consumables</option>
-              <option value="gear">Adventuring Gear</option>
-              <option value="treasure">Treasure</option>
+              <option value="all">{t('allCategories')}</option>
+              <option value="weapon">{isFa ? ITEM_CATEGORY_FA.weapon : 'Weapons'}</option>
+              <option value="armor">{isFa ? ITEM_CATEGORY_FA.armor : 'Armor'}</option>
+              <option value="magic">{isFa ? ITEM_CATEGORY_FA.magic : 'Magic Items'}</option>
+              <option value="consumable">{isFa ? ITEM_CATEGORY_FA.consumable : 'Consumables'}</option>
+              <option value="gear">{isFa ? ITEM_CATEGORY_FA.gear : 'Adventuring Gear'}</option>
+              <option value="treasure">{isFa ? ITEM_CATEGORY_FA.treasure : 'Treasure'}</option>
             </select>
             <button
               type="button"
               onClick={() => setShowAddItem((v) => !v)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-semibold transition"
             >
-              <Plus className="w-3.5 h-3.5" /> Add Item
+              <Plus className="w-3.5 h-3.5" /> {t('addItem')}
             </button>
           </div>
         </div>
@@ -279,152 +286,159 @@ export function InventoryWealthPanel({
         )}
 
         {visibleItems.length === 0 ? (
-          <p className="text-center py-6 text-xs text-zinc-500">
-            Pack is empty in this category. Add weapons, armor, potions, or enchanted relics above.
-          </p>
+          <p className="text-center py-6 text-xs text-zinc-500">{t('emptyPack')}</p>
         ) : (
           <div className="flex flex-col gap-2">
-            {visibleItems.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl bg-black/40 border border-amber-500/15 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-sm text-amber-100">{item.name}</span>
-                    <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] uppercase">
-                      {item.category}
-                    </span>
-                    {item.rarity && item.rarity.toLowerCase() !== 'common' && (
-                      <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px]">
-                        <Sparkles className="w-2.5 h-2.5 inline mr-0.5" />
-                        {item.rarity}
+            {visibleItems.map((item) => {
+              const trItem = trEntry(
+                sheet.fa,
+                `inv:${item.name.toLowerCase()}`,
+                item.name,
+                item.notes,
+                item.name,
+              );
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-xl bg-black/40 border border-amber-500/15 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-sm text-amber-100">{trItem.name}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] uppercase">
+                        {isFa ? ITEM_CATEGORY_FA[item.category] : item.category}
                       </span>
-                    )}
-                    <span className="text-[11px] text-zinc-400 font-mono-num">
-                      {item.weight} lb ea
-                    </span>
+                      {item.rarity && item.rarity.toLowerCase() !== 'common' && (
+                        <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px]">
+                          <Sparkles className="w-2.5 h-2.5 inline me-0.5" />
+                          {translateRarity(item.rarity, lang)}
+                        </span>
+                      )}
+                      <span className="text-[11px] text-zinc-400 font-mono-num">
+                        {item.weight} {isFa ? 'پوند' : 'lb ea'}
+                      </span>
+                    </div>
+                    {trItem.desc && <p className="text-xs text-zinc-400 mt-1">{trItem.desc}</p>}
                   </div>
-                  {item.notes && <p className="text-xs text-zinc-400 mt-1">{item.notes}</p>}
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateSheet(
-                        (prev) => ({
-                          ...prev,
-                          inventory: prev.inventory.map((it) =>
-                            it.id === item.id ? { ...it, equipped: !it.equipped } : it,
-                          ),
-                        }),
-                        `${item.equipped ? 'Unequipped' : 'Equipped'} ${item.name}`,
-                        true,
-                      )
-                    }
-                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border transition ${
-                      item.equipped
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                        : 'bg-black/45 border-zinc-700 text-zinc-400'
-                    }`}
-                  >
-                    <ShieldCheck className="w-3 h-3" />
-                    {item.equipped ? 'Equipped' : 'Equip'}
-                  </button>
-
-                  {item.requiresAttunement && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => {
-                        if (!item.attuned && computed.attunementUsed >= computed.attunementMax) {
-                          return;
-                        }
+                      onClick={() =>
                         onUpdateSheet(
                           (prev) => ({
                             ...prev,
                             inventory: prev.inventory.map((it) =>
-                              it.id === item.id ? { ...it, attuned: !it.attuned } : it,
+                              it.id === item.id ? { ...it, equipped: !it.equipped } : it,
                             ),
                           }),
-                          `${item.attuned ? 'Unattuned' : 'Attuned to'} ${item.name}`,
+                          `${item.equipped ? 'Unequipped' : 'Equipped'} ${item.name}`,
                           true,
-                        );
-                      }}
+                        )
+                      }
                       className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border transition ${
-                        item.attuned
-                          ? 'bg-violet-500/25 border-violet-400 text-violet-200'
+                        item.equipped
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
                           : 'bg-black/45 border-zinc-700 text-zinc-400'
                       }`}
                     >
-                      <Gem className="w-3 h-3" />
-                      {item.attuned ? 'Attuned' : 'Attune'}
+                      <ShieldCheck className="w-3 h-3" />
+                      {item.equipped ? t('equipped') : isFa ? 'تجهیز کردن' : 'Equip'}
                     </button>
-                  )}
 
-                  <div className="flex items-center gap-1 bg-black/50 border border-zinc-800 rounded-lg px-1.5 py-0.5">
+                    {item.requiresAttunement && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!item.attuned && computed.attunementUsed >= computed.attunementMax) {
+                            return;
+                          }
+                          onUpdateSheet(
+                            (prev) => ({
+                              ...prev,
+                              inventory: prev.inventory.map((it) =>
+                                it.id === item.id ? { ...it, attuned: !it.attuned } : it,
+                              ),
+                            }),
+                            `${item.attuned ? 'Unattuned' : 'Attuned to'} ${item.name}`,
+                            true,
+                          );
+                        }}
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border transition ${
+                          item.attuned
+                            ? 'bg-violet-500/25 border-violet-400 text-violet-200'
+                            : 'bg-black/45 border-zinc-700 text-zinc-400'
+                        }`}
+                      >
+                        <Gem className="w-3 h-3" />
+                        {item.attuned ? t('attuned') : isFa ? 'هم‌نوایی' : 'Attune'}
+                      </button>
+                    )}
+
+                    <div className="flex items-center gap-1 bg-black/50 border border-zinc-800 rounded-lg px-1.5 py-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSheet(
+                            (prev) => ({
+                              ...prev,
+                              inventory: prev.inventory.map((it) =>
+                                it.id === item.id
+                                  ? { ...it, quantity: Math.max(0, it.quantity - 1) }
+                                  : it,
+                              ),
+                            }),
+                            `Decreased ${item.name} quantity`,
+                            true,
+                          )
+                        }
+                        className="text-zinc-400 hover:text-white p-0.5"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="font-mono-num text-xs font-bold text-amber-100 min-w-[1.5rem] text-center">
+                        {item.quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSheet(
+                            (prev) => ({
+                              ...prev,
+                              inventory: prev.inventory.map((it) =>
+                                it.id === item.id ? { ...it, quantity: it.quantity + 1 } : it,
+                              ),
+                            }),
+                            `Increased ${item.name} quantity`,
+                            true,
+                          )
+                        }
+                        className="text-zinc-400 hover:text-white p-0.5"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() =>
                         onUpdateSheet(
                           (prev) => ({
                             ...prev,
-                            inventory: prev.inventory.map((it) =>
-                              it.id === item.id
-                                ? { ...it, quantity: Math.max(0, it.quantity - 1) }
-                                : it,
-                            ),
+                            inventory: prev.inventory.filter((it) => it.id !== item.id),
                           }),
-                          `Decreased ${item.name} quantity`,
+                          `Removed item ${item.name}`,
                           true,
                         )
                       }
-                      className="text-zinc-400 hover:text-white p-0.5"
+                      className="p-1 text-zinc-500 hover:text-rose-400"
                     >
-                      <Minus className="w-3 h-3" />
-                    </button>
-                    <span className="font-mono-num text-xs font-bold text-amber-100 min-w-[1.5rem] text-center">
-                      {item.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSheet(
-                          (prev) => ({
-                            ...prev,
-                            inventory: prev.inventory.map((it) =>
-                              it.id === item.id ? { ...it, quantity: it.quantity + 1 } : it,
-                            ),
-                          }),
-                          `Increased ${item.name} quantity`,
-                          true,
-                        )
-                      }
-                      className="text-zinc-400 hover:text-white p-0.5"
-                    >
-                      <Plus className="w-3 h-3" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateSheet(
-                        (prev) => ({
-                          ...prev,
-                          inventory: prev.inventory.filter((it) => it.id !== item.id),
-                        }),
-                        `Removed item ${item.name}`,
-                        true,
-                      )
-                    }
-                    className="p-1 text-zinc-500 hover:text-rose-400"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </OrnateCard>

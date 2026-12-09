@@ -10,13 +10,16 @@ import {
   Dices,
   Dog,
   Edit3,
+  Eye,
   Flame,
   Footprints,
   Heart,
   HeartPulse,
   History,
+  Info,
   Moon,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   ScrollText,
@@ -29,6 +32,7 @@ import {
   Swords,
   Trash2,
   Wand2,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import {
@@ -37,6 +41,8 @@ import {
   SKILL_DEFINITIONS,
   STANDARD_CONDITIONS,
   applyRestToSheet,
+  computeActionAttackBonus,
+  computeActionDamageFormula,
   computeCharacterSheet,
   formatSigned,
   normalizeSheet,
@@ -64,6 +70,15 @@ import { FeaturesLorePanel } from './sheet/FeaturesLorePanel';
 import { InventoryWealthPanel } from './sheet/InventoryWealthPanel';
 import { SpellsGrimoirePanel } from './sheet/SpellsGrimoirePanel';
 import { SummonsPanel } from './sheet/SummonsPanel';
+import {
+  ABILITY_FA,
+  EXHAUSTION_2014_FA,
+  PROFICIENCY_TIER_FA,
+  SKILL_FA,
+  translateCondition,
+  translateShortField,
+} from '../i18n/dndTerms';
+import { useI18n } from '../i18n/I18nContext';
 import { callCodex } from '../lib/supabase';
 
 interface CharacterSheetViewProps {
@@ -125,12 +140,15 @@ export function CharacterSheetView({
   onLoadHistory,
   onRestoreHistory,
 }: CharacterSheetViewProps) {
+  const { lang, isFa, t, trEntry } = useI18n();
   const [sheet, setSheet] = useState<CharacterSheet>(() =>
     normalizeSheet(character.sheet, character.name, character.ruleset),
   );
   const [dmNotes, setDmNotes] = useState<string>(character.dm_notes ?? '');
   const [ruleset, setRuleset] = useState<Ruleset>(character.ruleset);
   const [activeTab, setActiveTab] = useState<SheetTab>('core');
+  const [editStatsMode, setEditStatsMode] = useState<boolean>(false);
+  const [showAddModifier, setShowAddModifier] = useState<boolean>(false);
   const [saveState, setSaveState] = useState<'synced' | 'saving' | 'dirty' | 'error'>('synced');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editingIdentity, setEditingIdentity] = useState(false);
@@ -152,6 +170,7 @@ export function CharacterSheetView({
   const lastSyncedRevRef = useRef<number>(character.revision);
   const lastCharacterIdRef = useRef<string>(character.id);
   const debounceTimerRef = useRef<number | null>(null);
+  const lastFailedSummaryRef = useRef<string>('Saved character sheet');
 
   useEffect(() => {
     if (
@@ -227,8 +246,9 @@ export function CharacterSheetView({
       });
       setSaveState('synced');
     } catch (err) {
+      lastFailedSummaryRef.current = summary;
       setSaveState('error');
-      setSaveError(err instanceof Error ? err.message : 'Could not save changes.');
+      setSaveError(err instanceof Error ? err.message : t('saveFailed'));
     }
   }
 
@@ -347,9 +367,16 @@ export function CharacterSheetView({
         ? 'from-amber-600 to-amber-400'
         : 'from-rose-700 to-rose-500';
 
-  const filteredSkills = SKILL_DEFINITIONS.filter((s) =>
-    s.name.toLowerCase().includes(skillFilter.trim().toLowerCase()),
-  );
+  const filteredSkills = SKILL_DEFINITIONS.filter((s) => {
+    const q = skillFilter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      SKILL_FA[s.id].toLowerCase().includes(q) ||
+      s.ability.toLowerCase().includes(q) ||
+      ABILITY_FA[s.ability].label.toLowerCase().includes(q)
+    );
+  });
 
   const showSummonsTab =
     (sheet.summons?.length ?? 0) > 0 ||
@@ -364,29 +391,49 @@ export function CharacterSheetView({
     }
   }, [activeTab, showSummonsTab]);
 
+  const activeSummonsCount = (sheet.summons ?? []).filter((s) => s.summoning.active).length;
+  const totalSummonsCount = (sheet.summons ?? []).length;
+
+  const quickAttacks = useMemo(
+    () =>
+      sheet.actions
+        .filter((a) => a.attackAbility !== 'none' || Boolean(a.damageFormula?.trim()))
+        .slice(0, 4),
+    [sheet.actions],
+  );
+
+  const hasSpellcasting =
+    sheet.spells.length > 0 ||
+    sheet.spellcasting.saveDcOverride !== null ||
+    sheet.spellcasting.attackOverride !== null ||
+    Object.values(sheet.spellcasting.slots ?? {}).some((s) => (s?.max ?? 0) > 0) ||
+    (sheet.spellcasting.pactSlots?.max ?? 0) > 0;
+
+  const codexPrefix = character.codex_id || sheet.identity.codexId || '';
+
   const tabs: Array<{ id: SheetTab; label: string; icon: React.ReactNode; badge?: number }> = [
-    { id: 'core', label: 'Core & Skills', icon: <Shield className="w-3.5 h-3.5" /> },
+    { id: 'core', label: t('tabCore'), icon: <Shield className="w-3.5 h-3.5" /> },
     {
       id: 'combat',
-      label: 'Combat & Resources',
+      label: t('tabCombat'),
       icon: <Swords className="w-3.5 h-3.5" />,
       badge: sheet.actions.length + sheet.resources.length || undefined,
     },
     {
       id: 'spells',
-      label: 'Spells & Grimoire',
+      label: t('tabSpells'),
       icon: <Wand2 className="w-3.5 h-3.5" />,
       badge: sheet.spells.length || undefined,
     },
     {
       id: 'inventory',
-      label: 'Inventory & Wealth',
+      label: t('tabInventory'),
       icon: <Backpack className="w-3.5 h-3.5" />,
       badge: sheet.inventory.length || undefined,
     },
     {
       id: 'features',
-      label: 'Features & Lore',
+      label: t('tabFeatures'),
       icon: <ScrollText className="w-3.5 h-3.5" />,
       badge: sheet.features.length || undefined,
     },
@@ -396,8 +443,8 @@ export function CharacterSheetView({
         character.codex_id === 'seren' ||
         sheet.identity.codexId === 'seren' ||
         sheet.companions.length > 0
-          ? 'Companions'
-          : 'Companions & Forms',
+          ? t('tabCompanions')
+          : t('tabCompanionsForms'),
       icon: <Dog className="w-3.5 h-3.5" />,
       badge: sheet.companions.length + sheet.forms.length || undefined,
     },
@@ -405,13 +452,37 @@ export function CharacterSheetView({
       ? [
           {
             id: 'summons' as const,
-            label: 'Summons',
+            label: t('tabSummons'),
             icon: <Skull className="w-3.5 h-3.5 text-violet-300" />,
             badge: (sheet.summons ?? []).length || undefined,
           },
         ]
       : []),
   ];
+
+  const activeTabHint =
+    activeTab === 'core'
+      ? t('hintCore')
+      : activeTab === 'combat'
+        ? t('hintCombat')
+        : activeTab === 'spells'
+          ? t('hintSpells')
+          : activeTab === 'inventory'
+            ? t('hintInventory')
+            : activeTab === 'features'
+              ? t('hintFeatures')
+              : activeTab === 'companions'
+                ? t('hintCompanions')
+                : t('hintSummons');
+
+  function localizeAcBreakdown(items: string[]): string {
+    if (!isFa) return items.join(' • ');
+    const armorTr = codexPrefix ? sheet.fa?.[`${codexPrefix}:armor`]?.n : undefined;
+    if (armorTr && items.length <= 2) {
+      return armorTr;
+    }
+    return items.map((s) => translateShortField(s, 'fa')).join(' • ');
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -422,7 +493,7 @@ export function CharacterSheetView({
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-violet-950/60 border border-violet-400/50 text-xs text-violet-100">
               <Flame className="w-4 h-4 text-violet-300" />
               <span>
-                Active Form: <strong>{computed.activeFormName}</strong>
+                {t('activeForm')} <strong>{computed.activeFormName}</strong>
               </span>
               <button
                 type="button"
@@ -433,9 +504,9 @@ export function CharacterSheetView({
                     true,
                   )
                 }
-                className="underline text-emerald-300 hover:text-emerald-200 ml-1"
+                className="underline text-emerald-300 hover:text-emerald-200 ms-1"
               >
-                Revert
+                {t('revert')}
               </button>
             </div>
           )}
@@ -444,7 +515,16 @@ export function CharacterSheetView({
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-950/55 border border-emerald-400/50 text-xs text-emerald-100">
               <Brain className="w-4 h-4 text-emerald-300" />
               <span>
-                Concentrating: <strong>{sheet.spellcasting.concentratingOn}</strong>
+                {t('concentrating')}{' '}
+                <strong>
+                  {
+                    trEntry(
+                      sheet.fa,
+                      `spell:${sheet.spellcasting.concentratingOn.toLowerCase()}`,
+                      sheet.spellcasting.concentratingOn,
+                    ).name
+                  }
+                </strong>
               </span>
             </div>
           )}
@@ -467,8 +547,8 @@ export function CharacterSheetView({
                   <CharacterCrest crest={sheet.identity.crest ?? 'd20'} className="w-10 h-10" />
                 </div>
               )}
-              <span className="absolute -bottom-2 -right-2 px-2 py-0.5 rounded-full bg-[#0e1017] border border-amber-400/70 text-[11px] font-mono-num font-bold text-amber-200 shadow">
-                Lvl {computed.effectiveLevel}
+              <span className="absolute -bottom-2 -end-2 px-2 py-0.5 rounded-full bg-[#0e1017] border border-amber-400/70 text-[11px] font-mono-num font-bold text-amber-200 shadow">
+                {t('lvlShort', { lvl: computed.effectiveLevel })}
               </span>
             </div>
 
@@ -478,7 +558,7 @@ export function CharacterSheetView({
                   {sheet.identity.name}
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-violet-500/20 text-violet-200 border border-violet-400/40">
-                  {ruleset === 'homebrew' ? 'Homebrew' : `${ruleset} 5e`}
+                  {ruleset === 'homebrew' ? (isFa ? 'سفارشی' : 'Homebrew') : `${ruleset} 5e`}
                 </span>
                 <button
                   type="button"
@@ -503,43 +583,82 @@ export function CharacterSheetView({
                   <Star
                     className={`w-3.5 h-3.5 ${sheet.combat.inspiration ? 'fill-amber-300 text-amber-300' : ''}`}
                   />
-                  Inspiration
+                  {t('inspiration')}
                 </button>
               </div>
 
               <p className="font-lore text-base sm:text-lg text-zinc-300 mt-1">
-                {sheet.identity.race} • {sheet.identity.classSummary}
-                {sheet.identity.subclass ? ` (${sheet.identity.subclass})` : ''} •{' '}
-                <span className="text-amber-200/80">{sheet.identity.background}</span>
+                {translateShortField(sheet.identity.race, lang)} •{' '}
+                {translateShortField(sheet.identity.classSummary, lang)}
+                {sheet.identity.subclass
+                  ? ` (${translateShortField(sheet.identity.subclass, lang)})`
+                  : ''}{' '}
+                •{' '}
+                <span className="text-amber-200/80">
+                  {translateShortField(sheet.identity.background, lang)}
+                </span>
               </p>
 
               <div className="flex flex-wrap items-center gap-3 mt-2 text-xs">
                 {saveState === 'synced' && (
                   <span className="inline-flex items-center gap-1 text-emerald-300">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Synced online (rev #{character.revision})
+                    <CheckCircle2 className="w-3.5 h-3.5" />{' '}
+                    {t('syncedOnline', { rev: character.revision })}
                   </span>
                 )}
                 {saveState === 'saving' && (
                   <span className="inline-flex items-center gap-1 text-amber-300">
-                    <Save className="w-3.5 h-3.5 animate-pulse" /> Saving to Codex...
+                    <Save className="w-3.5 h-3.5 animate-pulse" /> {t('savingCodex')}
                   </span>
                 )}
                 {saveState === 'dirty' && (
                   <span className="inline-flex items-center gap-1 text-amber-200/80">
-                    Pending auto-save...
+                    {t('pendingAutoSave')}
                   </span>
                 )}
                 {saveState === 'error' && (
-                  <span className="inline-flex items-center gap-1 text-rose-300">
-                    <AlertTriangle className="w-3.5 h-3.5" /> {saveError || 'Save failed'}
+                  <span className="inline-flex items-center gap-2 text-rose-300">
+                    <AlertTriangle className="w-3.5 h-3.5" /> {saveError || t('saveFailed')}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void commitSave(sheet, ruleset, dmNotes, lastFailedSummaryRef.current)
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/25 hover:bg-rose-500/40 border border-rose-400/50 text-rose-100 font-semibold transition"
+                    >
+                      <RefreshCw className="w-3 h-3" /> {t('retrySave')}
+                    </button>
                   </span>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Action Buttons including Short & Long Rest */}
+          {/* Action Buttons including Play/Edit Mode, Short & Long Rest */}
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEditStatsMode((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border transition ${
+                editStatsMode
+                  ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                  : 'bg-sky-600/20 hover:bg-sky-600/30 border-sky-400/45 text-sky-100'
+              }`}
+              title={editStatsMode ? t('editStatsHint') : t('playModeHint')}
+            >
+              {editStatsMode ? (
+                <>
+                  <Wrench className="w-3.5 h-3.5 text-amber-300" />
+                  {t('editStatsMode')}
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5 text-sky-300" />
+                  {t('playMode')}
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() =>
@@ -550,10 +669,14 @@ export function CharacterSheetView({
                 )
               }
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border bg-emerald-600/20 hover:bg-emerald-600/35 border-emerald-400/45 text-emerald-200 transition"
-              title="Recover Short Rest resources & Pact Magic slots"
+              title={
+                isFa
+                  ? 'بازیابی منابع استراحت کوتاه و سهمیه‌های پیمان'
+                  : 'Recover Short Rest resources & Pact Magic slots'
+              }
             >
               <Sun className="w-3.5 h-3.5" />
-              Short Rest
+              {t('shortRest')}
             </button>
 
             <button
@@ -566,10 +689,14 @@ export function CharacterSheetView({
                 )
               }
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border bg-violet-600/20 hover:bg-violet-600/35 border-violet-400/45 text-violet-100 transition"
-              title="Restore full HP, spell slots, death saves, and resources"
+              title={
+                isFa
+                  ? 'بازیابی کامل جان، سهمیه‌های جادو، پرتاب‌های نجات مرگ و منابع'
+                  : 'Restore full HP, spell slots, death saves, and resources'
+              }
             >
               <Moon className="w-3.5 h-3.5" />
-              Long Rest
+              {t('longRest')}
             </button>
 
             <button
@@ -582,7 +709,7 @@ export function CharacterSheetView({
               }`}
             >
               <Edit3 className="w-3.5 h-3.5 text-amber-300" />
-              Identity
+              {t('identity')}
             </button>
 
             <button
@@ -595,7 +722,7 @@ export function CharacterSheetView({
               }`}
             >
               <Sliders className="w-3.5 h-3.5 text-violet-300" />
-              {isDm ? 'DM Overrides' : 'Overrides'}
+              {isDm ? t('dmOverrides') : t('overrides')}
             </button>
 
             {isDm && onLoadHistory && (
@@ -605,7 +732,7 @@ export function CharacterSheetView({
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border bg-black/40 border-amber-500/25 text-zinc-200 hover:border-emerald-400/60 transition"
               >
                 <History className="w-3.5 h-3.5 text-emerald-300" />
-                History
+                {t('history')}
               </button>
             )}
           </div>
@@ -615,7 +742,7 @@ export function CharacterSheetView({
         {editingIdentity && (
           <div className="mt-5 pt-5 border-t border-amber-500/20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Character Name
+              {isFa ? 'نام شخصیت' : 'Character Name'}
               <input
                 type="text"
                 value={sheet.identity.name}
@@ -633,7 +760,7 @@ export function CharacterSheetView({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Level (1–20)
+              {isFa ? 'سطح (۱ تا ۲۰)' : 'Level (1–20)'}
               <input
                 type="number"
                 min={1}
@@ -656,7 +783,7 @@ export function CharacterSheetView({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Race / Species
+              {isFa ? 'نژاد / گونه' : 'Race / Species'}
               <input
                 type="text"
                 value={sheet.identity.race}
@@ -674,7 +801,7 @@ export function CharacterSheetView({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Ruleset Edition
+              {isFa ? 'نسخه قوانین' : 'Ruleset Edition'}
               <select
                 value={ruleset}
                 onChange={(e) => {
@@ -688,12 +815,12 @@ export function CharacterSheetView({
               >
                 <option value="2014">D&amp;D 5e (2014)</option>
                 <option value="2024">D&amp;D 5e (2024)</option>
-                <option value="homebrew">Custom Homebrew</option>
+                <option value="homebrew">{isFa ? 'هوم‌برو (سفارشی)' : 'Custom Homebrew'}</option>
               </select>
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Class
+              {isFa ? 'کلاس' : 'Class'}
               <input
                 type="text"
                 value={sheet.identity.classSummary}
@@ -711,7 +838,7 @@ export function CharacterSheetView({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Subclass
+              {isFa ? 'زیرکلاس' : 'Subclass'}
               <input
                 type="text"
                 value={sheet.identity.subclass}
@@ -729,7 +856,7 @@ export function CharacterSheetView({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Background
+              {isFa ? 'پیشینه (Background)' : 'Background'}
               <input
                 type="text"
                 value={sheet.identity.background}
@@ -747,7 +874,7 @@ export function CharacterSheetView({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Alignment
+              {isFa ? 'گرایش (Alignment)' : 'Alignment'}
               <input
                 type="text"
                 value={sheet.identity.alignment}
@@ -765,7 +892,7 @@ export function CharacterSheetView({
             </label>
 
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              Portrait Image URL (optional)
+              {isFa ? 'لینک تصویر چهره (اختیاری)' : 'Portrait Image URL (optional)'}
               <input
                 type="url"
                 value={sheet.identity.portraitUrl}
@@ -784,7 +911,9 @@ export function CharacterSheetView({
             </label>
 
             <div className="sm:col-span-2 lg:col-span-4 flex flex-col gap-1.5">
-              <span className="text-xs text-zinc-400">Character Crest Emblem</span>
+              <span className="text-xs text-zinc-400">
+                {isFa ? 'نشان شخصیت' : 'Character Crest Emblem'}
+              </span>
               <div className="flex flex-wrap gap-1.5">
                 {CREST_OPTIONS.map((opt) => (
                   <button
@@ -822,22 +951,27 @@ export function CharacterSheetView({
           <div className="mt-5 pt-5 border-t border-emerald-500/25">
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-2">
-                <History className="w-4 h-4" /> Revision History &amp; 1-Click Restore
+                <History className="w-4 h-4" />{' '}
+                {isFa ? 'تاریخچه نسخه‌ها و بازیابی سریع' : 'Revision History & 1-Click Restore'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowHistory(false)}
                 className="text-xs text-zinc-400 hover:text-zinc-200"
               >
-                Close
+                {t('closeBtn')}
               </button>
             </div>
             {loadingHistory ? (
-              <p className="text-xs text-zinc-400">Loading snapshots...</p>
+              <p className="text-xs text-zinc-400">
+                {isFa ? 'در حال بارگذاری تاریخچه...' : 'Loading snapshots...'}
+              </p>
             ) : historyItems.length === 0 ? (
-              <p className="text-xs text-zinc-500">No history snapshots recorded yet.</p>
+              <p className="text-xs text-zinc-500">
+                {isFa ? 'هنوز نسخه‌ای ثبت نشده است.' : 'No history snapshots recorded yet.'}
+              </p>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-60 overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-60 overflow-y-auto pe-1">
                 {historyItems.map((h) => (
                   <div
                     key={h.id}
@@ -861,7 +995,7 @@ export function CharacterSheetView({
                         }}
                         className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-400/40 transition"
                       >
-                        <RotateCcw className="w-3 h-3" /> Restore
+                        <RotateCcw className="w-3 h-3" /> {isFa ? 'بازیابی' : 'Restore'}
                       </button>
                     )}
                   </div>
@@ -877,11 +1011,11 @@ export function CharacterSheetView({
         <OrnateCard className="p-3.5 flex flex-col justify-between codex-panel-hover">
           <div className="flex items-center justify-between text-xs text-zinc-400">
             <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-amber-200/90">
-              <Shield className="w-4 h-4 text-amber-300" /> Armor Class
+              <Shield className="w-4 h-4 text-amber-300" /> {t('armorClass')}
             </span>
             {computed.ac.overridden && (
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 border border-violet-400/40">
-                Override
+                {t('overrideTag')}
               </span>
             )}
           </div>
@@ -892,26 +1026,26 @@ export function CharacterSheetView({
             {computed.ac.total}
           </div>
           <p className="text-[11px] text-zinc-400 truncate mt-1">
-            {computed.ac.breakdown.join(' • ')}
+            {localizeAcBreakdown(computed.ac.breakdown)}
           </p>
         </OrnateCard>
 
         <OrnateCard className="p-3.5 flex flex-col justify-between codex-panel-hover">
           <div className="flex items-center justify-between text-xs text-zinc-400">
             <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-amber-200/90">
-              <Zap className="w-4 h-4 text-emerald-300" /> Initiative
+              <Zap className="w-4 h-4 text-emerald-300" /> {t('initiative')}
             </span>
             {sheet.combat.initiativeAdvantage && (
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/40">
-                Adv
+                {t('advShort')}
               </span>
             )}
           </div>
           <button
             type="button"
-            onClick={() => onRollD20('Initiative', computed.initiative.total)}
-            className="mt-2 text-left group flex items-baseline gap-2"
-            title="Click to roll Initiative"
+            onClick={() => onRollD20(t('initiative'), computed.initiative.total)}
+            className="mt-2 text-start group flex items-baseline gap-2"
+            title={t('clickToRollD20')}
           >
             <span className="font-mono-num text-3xl font-bold text-emerald-300 group-hover:text-emerald-200 transition">
               {formatSigned(computed.initiative.total)}
@@ -919,25 +1053,28 @@ export function CharacterSheetView({
             <Dices className="w-4 h-4 text-zinc-500 group-hover:text-amber-300 transition" />
           </button>
           <p className="text-[11px] text-zinc-400 truncate mt-1">
-            {sheet.combat.initiativeAdvantage ? 'Advantage • Click to roll' : 'Click to roll d20'}
+            {sheet.combat.initiativeAdvantage ? t('advClickToRoll') : t('clickToRollD20')}
           </p>
         </OrnateCard>
 
         <OrnateCard className="p-3.5 flex flex-col justify-between codex-panel-hover">
           <div className="flex items-center justify-between text-xs text-zinc-400">
             <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-amber-200/90">
-              <Footprints className="w-4 h-4 text-amber-300" /> Speed
+              <Footprints className="w-4 h-4 text-amber-300" /> {t('speed')}
             </span>
           </div>
           <div className="mt-2 font-mono-num text-3xl font-bold text-amber-100">
-            {computed.speed.total} <span className="text-sm font-sans text-zinc-400">ft</span>
+            {computed.speed.total}{' '}
+            <span className="text-sm font-sans text-zinc-400">{isFa ? 'فوت' : 'ft'}</span>
           </div>
           <p className="text-[11px] text-zinc-400 truncate mt-1">
             {[
-              `Walk ${computed.speed.total}`,
-              sheet.combat.speedFly ? `Fly ${sheet.combat.speedFly}` : '',
-              sheet.combat.speedClimb ? `Climb ${sheet.combat.speedClimb}` : '',
-              sheet.combat.speedSwim ? `Swim ${sheet.combat.speedSwim}` : '',
+              `${isFa ? 'پیاده' : 'Walk'} ${computed.speed.total}`,
+              sheet.combat.speedFly ? `${isFa ? 'پرواز' : 'Fly'} ${sheet.combat.speedFly}` : '',
+              sheet.combat.speedClimb
+                ? `${isFa ? 'صعود' : 'Climb'} ${sheet.combat.speedClimb}`
+                : '',
+              sheet.combat.speedSwim ? `${isFa ? 'شنا' : 'Swim'} ${sheet.combat.speedSwim}` : '',
             ]
               .filter(Boolean)
               .join(' • ')}
@@ -947,24 +1084,29 @@ export function CharacterSheetView({
         <OrnateCard className="p-3.5 flex flex-col justify-between codex-panel-hover">
           <div className="flex items-center justify-between text-xs text-zinc-400">
             <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-amber-200/90">
-              <Award className="w-4 h-4 text-violet-300" /> Proficiency
+              <Award className="w-4 h-4 text-violet-300" /> {t('proficiency')}
             </span>
           </div>
           <div className="mt-2 font-mono-num text-3xl font-bold text-violet-200">
             {formatSigned(computed.proficiencyBonus.total)}
           </div>
           <p className="text-[11px] text-zinc-400 truncate mt-1">
-            Level {computed.effectiveLevel} bonus
+            {t('levelBonus', { lvl: computed.effectiveLevel })}
           </p>
         </OrnateCard>
 
-        <OrnateCard className="p-3.5 col-span-2 flex flex-col justify-between" glow="emerald">
+        <OrnateCard
+          className={`p-3.5 col-span-2 flex flex-col justify-between ${
+            sheet.combat.hpCurrent === 0 ? 'ring-2 ring-rose-500/70' : ''
+          }`}
+          glow="emerald"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
-              <HeartPulse className="w-4 h-4" /> Hit Points
+              <HeartPulse className="w-4 h-4" /> {t('hitPoints')}
             </span>
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-zinc-400">Temp:</span>
+              <span className="text-zinc-400">{t('tempHp')}</span>
               <input
                 type="number"
                 min={0}
@@ -1010,7 +1152,7 @@ export function CharacterSheetView({
                 / {computed.hpMax.total}
               </span>
               {sheet.combat.hpTemp > 0 && (
-                <span className="ml-1 px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 font-mono-num text-xs">
+                <span className="ms-1 px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 font-mono-num text-xs">
                   +{sheet.combat.hpTemp}
                 </span>
               )}
@@ -1029,14 +1171,14 @@ export function CharacterSheetView({
                 onClick={() => applyDamageOrHeal('damage')}
                 className="px-2.5 py-1.5 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 border border-rose-500/50 text-rose-200 text-xs font-semibold transition"
               >
-                Dmg
+                {t('dmgBtn')}
               </button>
               <button
                 type="button"
                 onClick={() => applyDamageOrHeal('heal')}
                 className="px-2.5 py-1.5 rounded-lg bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-500/50 text-emerald-200 text-xs font-semibold transition"
               >
-                Heal
+                {t('healBtn')}
               </button>
             </div>
           </div>
@@ -1048,10 +1190,23 @@ export function CharacterSheetView({
             />
           </div>
 
+          {sheet.combat.hpCurrent === 0 && (
+            <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-rose-950/60 border border-rose-500/60 px-2.5 py-1 text-[11px] text-rose-100">
+              <span className="font-semibold animate-pulse">{t('deathSavesAlert')}</span>
+              <button
+                type="button"
+                onClick={() => onRollD20(isFa ? 'پرتاب نجات مرگ' : 'Death Save', 0)}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-600/45 hover:bg-rose-600/70 border border-rose-300/60 text-white font-bold transition"
+              >
+                <Dices className="w-3 h-3" /> d20
+              </button>
+            </div>
+          )}
+
           <div className="mt-2.5 flex items-center justify-between text-[11px] text-zinc-400">
             <div className="flex items-center gap-1.5">
               <Heart className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Saves</span>
+              <span>{t('saves')}</span>
               {[1, 2, 3].map((n) => (
                 <button
                   key={`succ-${n}`}
@@ -1083,7 +1238,7 @@ export function CharacterSheetView({
 
             <div className="flex items-center gap-1.5">
               <Skull className="w-3.5 h-3.5 text-rose-400" />
-              <span>Fails</span>
+              <span>{t('fails')}</span>
               {[1, 2, 3].map((n) => (
                 <button
                   key={`fail-${n}`}
@@ -1116,22 +1271,122 @@ export function CharacterSheetView({
         </OrnateCard>
       </div>
 
+      {/* QUICK COMBAT ACTION BAR (1-click attacks, spell stats, summons/companions jump) */}
+      {(quickAttacks.length > 0 ||
+        hasSpellcasting ||
+        showSummonsTab ||
+        sheet.companions.length > 0) && (
+        <div className="rounded-xl bg-black/45 border border-amber-500/20 px-3.5 py-2.5 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-display font-bold uppercase tracking-wider text-amber-300/90 me-1">
+            <Swords className="w-3.5 h-3.5" /> {t('quickBarTitle')}
+          </span>
+
+          {quickAttacks.map((act) => {
+            const trAct = trEntry(sheet.fa, `act:${act.id}`, act.name, act.notes);
+            const hasAttack = act.attackAbility !== 'none';
+            const atkBonus = computeActionAttackBonus(act, computed);
+            const dmgFormula = computeActionDamageFormula(act, computed);
+            return (
+              <div
+                key={`quick-${act.id}`}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/[0.04] border border-amber-500/20 px-2 py-1 text-xs"
+              >
+                <span className="font-semibold text-amber-100 max-w-[140px] truncate">
+                  {trAct.name}
+                </span>
+                {hasAttack && (
+                  <button
+                    type="button"
+                    onClick={() => onRollD20(`${trAct.name} (${t('hitBtn')})`, atkBonus)}
+                    className="px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/45 text-amber-100 font-mono-num text-[11px] font-bold transition"
+                  >
+                    {formatSigned(atkBonus)}
+                  </button>
+                )}
+                {dmgFormula && (
+                  <button
+                    type="button"
+                    onClick={() => onRollExpression(dmgFormula, `${trAct.name} (${t('dmgBtn')})`)}
+                    className="px-1.5 py-0.5 rounded bg-rose-600/25 hover:bg-rose-600/45 border border-rose-400/45 text-rose-100 font-mono-num text-[11px] font-bold transition"
+                  >
+                    {dmgFormula}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+
+          {hasSpellcasting && (
+            <div className="inline-flex items-center gap-1.5 rounded-lg bg-violet-950/40 border border-violet-400/35 px-2.5 py-1 text-xs">
+              <Wand2 className="w-3.5 h-3.5 text-violet-300" />
+              <span className="text-zinc-300">
+                {t('spellDcShort')}:{' '}
+                <strong className="font-mono-num text-amber-200">{computed.spellSaveDc.total}</strong>
+              </span>
+              <span className="text-zinc-600">•</span>
+              <button
+                type="button"
+                onClick={() => onRollD20(t('spellAtkShort'), computed.spellAttack.total)}
+                className="inline-flex items-center gap-1 text-violet-200 hover:text-amber-200 font-semibold transition"
+              >
+                {t('spellAtkShort')}:{' '}
+                <span className="font-mono-num font-bold text-emerald-300">
+                  {formatSigned(computed.spellAttack.total)}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {showSummonsTab && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('summons')}
+              className={`ms-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                activeTab === 'summons'
+                  ? 'bg-violet-600/40 border-violet-300 text-violet-100'
+                  : 'bg-violet-600/20 hover:bg-violet-600/35 border-violet-400/45 text-violet-200'
+              }`}
+            >
+              <Skull className="w-3.5 h-3.5" />
+              {t('openSummons', { active: activeSummonsCount, total: totalSummonsCount })}
+            </button>
+          )}
+
+          {sheet.companions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('companions')}
+              className={`${showSummonsTab ? '' : 'ms-auto'} inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                activeTab === 'companions'
+                  ? 'bg-emerald-600/40 border-emerald-300 text-emerald-100'
+                  : 'bg-emerald-600/20 hover:bg-emerald-600/35 border-emerald-400/45 text-emerald-200'
+              }`}
+            >
+              <Dog className="w-3.5 h-3.5" />
+              {t('openCompanions', { count: sheet.companions.length })}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* BONUSES & DM OVERRIDES PANEL */}
       {editingOverrides && (
         <OrnateCard className="p-4 sm:p-5" glow="violet">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200 flex items-center gap-2">
               <Crown className="w-4 h-4 text-amber-300" />
-              Manual Overrides &amp; Combat Tuning
+              {isFa ? 'بازنویسی‌های دستی و تنظیم آمار نبرد' : 'Manual Overrides & Combat Tuning'}
             </h3>
             <span className="text-xs text-zinc-400">
-              Leave Override blank for automatic calculation
+              {isFa
+                ? 'برای محاسبه خودکار، فیلد بازنویسی را خالی بگذارید'
+                : 'Leave Override blank for automatic calculation'}
             </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             <label className="flex flex-col gap-1 text-xs text-zinc-400">
-              AC Bonus
+              {isFa ? 'پاداش زره (AC)' : 'AC Bonus'}
               <input
                 type="number"
                 value={sheet.combat.acBonus}
@@ -1414,30 +1669,38 @@ export function CharacterSheetView({
       )}
 
       {/* ORNATE GRIMOIRE TAB BAR (horizontally scrollable on mobile, wraps on desktop) */}
-      <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 border-b border-amber-500/20 pb-2 overflow-x-auto no-scrollbar">
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`shrink-0 min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-display font-bold tracking-wider uppercase border transition ${
-                isActive
-                  ? 'bg-gradient-to-r from-amber-500/25 to-violet-500/20 border-amber-400 text-amber-100 shadow-[0_0_16px_rgba(212,175,55,0.18)]'
-                  : 'bg-black/40 border-amber-500/15 text-zinc-400 hover:text-amber-100 hover:border-amber-400/40'
-              }`}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-              {tab.badge !== undefined && (
-                <span className="px-1.5 py-0.2 rounded-full bg-black/60 text-[10px] font-mono-num text-amber-200 border border-amber-500/25">
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-nowrap sm:flex-wrap items-center gap-2 border-b border-amber-500/20 pb-2 overflow-x-auto no-scrollbar">
+          {tabs.map((tab) => {
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`shrink-0 min-h-[42px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-display font-bold tracking-wider uppercase border transition ${
+                  isActive
+                    ? 'bg-gradient-to-r from-amber-500/25 to-violet-500/20 border-amber-400 text-amber-100 shadow-[0_0_16px_rgba(212,175,55,0.18)]'
+                    : 'bg-black/40 border-amber-500/15 text-zinc-400 hover:text-amber-100 hover:border-amber-400/40'
+                }`}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {tab.badge !== undefined && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-black/60 text-[10px] font-mono-num text-amber-200 border border-amber-500/25">
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Friendly 1-line Tab Guide */}
+        <div className="flex items-center gap-2 rounded-lg bg-amber-500/[0.06] border border-amber-500/15 px-3 py-1.5 text-xs text-zinc-300">
+          <Info className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+          <span>{activeTabHint}</span>
+        </div>
       </div>
 
       {/* TAB 1: CORE & SKILLS */}
@@ -1448,6 +1711,8 @@ export function CharacterSheetView({
             {ABILITY_DEFINITIONS.map((def) => {
               const raw = sheet.abilities[def.key];
               const comp = computed.abilities[def.key];
+              const abilityLabel = isFa ? ABILITY_FA[def.key].label : def.label;
+              const abilityShort = isFa ? ABILITY_FA[def.key].short : def.short;
               return (
                 <OrnateCard key={def.key} className="p-3.5 flex flex-col gap-2 codex-panel-hover">
                   <div className="flex items-center justify-between">
@@ -1455,13 +1720,18 @@ export function CharacterSheetView({
                       <span className="text-amber-300">
                         <AbilityIcon ability={def.key} className="w-4 h-4" />
                       </span>
-                      {def.short}
+                      {abilityShort}
                     </span>
                     <button
                       type="button"
-                      onClick={() => onRollD20(`${def.label} Check`, comp.modifier)}
+                      onClick={() =>
+                        onRollD20(
+                          isFa ? `آزمون ${abilityLabel}` : `${def.label} Check`,
+                          comp.modifier,
+                        )
+                      }
                       className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 border border-amber-500/25 text-amber-200 transition"
-                      title={`Roll ${def.label} Check`}
+                      title={isFa ? `تاس ${abilityLabel}` : `Roll ${def.label} Check`}
                     >
                       <Dices className="w-3.5 h-3.5" />
                     </button>
@@ -1469,94 +1739,108 @@ export function CharacterSheetView({
 
                   <button
                     type="button"
-                    onClick={() => onRollD20(`${def.label} Check`, comp.modifier)}
-                    className="text-center py-1 rounded-lg hover:bg-white/5 transition"
+                    onClick={() =>
+                      onRollD20(
+                        isFa ? `آزمون ${abilityLabel}` : `${def.label} Check`,
+                        comp.modifier,
+                      )
+                    }
+                    className="text-center py-1.5 rounded-lg hover:bg-white/5 transition"
                     title={comp.breakdown.join(' | ')}
                   >
                     <div className="font-mono-num text-3xl font-bold text-amber-100">
                       {formatSigned(comp.modifier)}
                     </div>
-                    <div className="text-xs text-zinc-400 font-mono-num">
-                      Score <span className="text-zinc-200 font-semibold">{comp.total}</span>
-                      {comp.overridden && <span className="ml-1 text-violet-300">(Ovr)</span>}
+                    <div className="text-xs text-zinc-400">
+                      {t('scoreLabel')}{' '}
+                      <span className="font-mono-num text-zinc-200 font-semibold">
+                        {comp.total}
+                      </span>
+                      {comp.overridden && (
+                        <span className="ms-1 text-violet-300">({t('ovrLabel')})</span>
+                      )}
                     </div>
                   </button>
 
-                  <div className="grid grid-cols-3 gap-1 pt-1 border-t border-white/5 text-[10px] text-zinc-400">
-                    <label className="flex flex-col items-center gap-0.5">
-                      Base
-                      <input
-                        type="number"
-                        min={1}
-                        max={40}
-                        value={raw.base}
-                        onChange={(e) =>
-                          scheduleUpdate(
-                            (prev) => ({
-                              ...prev,
-                              abilities: {
-                                ...prev.abilities,
-                                [def.key]: {
-                                  ...prev.abilities[def.key],
-                                  base: Math.max(1, Math.trunc(Number(e.target.value) || 10)),
+                  {editStatsMode && (
+                    <div className="grid grid-cols-3 gap-1 pt-1 border-t border-white/5 text-[10px] text-zinc-400">
+                      <label className="flex flex-col items-center gap-0.5">
+                        {t('baseLabel')}
+                        <input
+                          type="number"
+                          min={1}
+                          max={40}
+                          value={raw.base}
+                          onChange={(e) =>
+                            scheduleUpdate(
+                              (prev) => ({
+                                ...prev,
+                                abilities: {
+                                  ...prev.abilities,
+                                  [def.key]: {
+                                    ...prev.abilities[def.key],
+                                    base: Math.max(1, Math.trunc(Number(e.target.value) || 10)),
+                                  },
                                 },
-                              },
-                            }),
-                            `Updated ${def.short} base score`,
-                          )
-                        }
-                        className="w-full rounded bg-black/50 border border-zinc-800 px-1 py-0.5 text-center font-mono-num text-xs text-zinc-100"
-                      />
-                    </label>
-                    <label className="flex flex-col items-center gap-0.5">
-                      Bonus
-                      <input
-                        type="number"
-                        value={raw.bonus}
-                        onChange={(e) =>
-                          scheduleUpdate(
-                            (prev) => ({
-                              ...prev,
-                              abilities: {
-                                ...prev.abilities,
-                                [def.key]: {
-                                  ...prev.abilities[def.key],
-                                  bonus: Math.trunc(Number(e.target.value) || 0),
+                              }),
+                              `Updated ${def.short} base score`,
+                            )
+                          }
+                          className="w-full rounded bg-black/50 border border-zinc-800 px-1 py-0.5 text-center font-mono-num text-xs text-zinc-100"
+                        />
+                      </label>
+                      <label className="flex flex-col items-center gap-0.5">
+                        {t('bonusLabel')}
+                        <input
+                          type="number"
+                          value={raw.bonus}
+                          onChange={(e) =>
+                            scheduleUpdate(
+                              (prev) => ({
+                                ...prev,
+                                abilities: {
+                                  ...prev.abilities,
+                                  [def.key]: {
+                                    ...prev.abilities[def.key],
+                                    bonus: Math.trunc(Number(e.target.value) || 0),
+                                  },
                                 },
-                              },
-                            }),
-                            `Updated ${def.short} bonus`,
-                          )
-                        }
-                        className="w-full rounded bg-black/50 border border-zinc-800 px-1 py-0.5 text-center font-mono-num text-xs text-emerald-200"
-                      />
-                    </label>
-                    <label className="flex flex-col items-center gap-0.5 text-violet-300">
-                      Ovr
-                      <input
-                        type="number"
-                        placeholder="-"
-                        value={raw.override ?? ''}
-                        onChange={(e) =>
-                          scheduleUpdate(
-                            (prev) => ({
-                              ...prev,
-                              abilities: {
-                                ...prev.abilities,
-                                [def.key]: {
-                                  ...prev.abilities[def.key],
-                                  override:
-                                    e.target.value === '' ? null : Math.trunc(Number(e.target.value)),
+                              }),
+                              `Updated ${def.short} bonus`,
+                            )
+                          }
+                          className="w-full rounded bg-black/50 border border-zinc-800 px-1 py-0.5 text-center font-mono-num text-xs text-emerald-200"
+                        />
+                      </label>
+                      <label className="flex flex-col items-center gap-0.5 text-violet-300">
+                        {t('ovrLabel')}
+                        <input
+                          type="number"
+                          placeholder="-"
+                          value={raw.override ?? ''}
+                          onChange={(e) =>
+                            scheduleUpdate(
+                              (prev) => ({
+                                ...prev,
+                                abilities: {
+                                  ...prev.abilities,
+                                  [def.key]: {
+                                    ...prev.abilities[def.key],
+                                    override:
+                                      e.target.value === ''
+                                        ? null
+                                        : Math.trunc(Number(e.target.value)),
+                                  },
                                 },
-                              },
-                            }),
-                            `Set ${def.short} override`,
-                          )
-                        }
-                        className="w-full rounded bg-black/50 border border-violet-500/30 px-1 py-0.5 text-center font-mono-num text-xs text-violet-200"
-                      />
-                    </label>
-                  </div>
+                              }),
+                              `Set ${def.short} override`,
+                            )
+                          }
+                          className="w-full rounded bg-black/50 border border-violet-500/30 px-1 py-0.5 text-center font-mono-num text-xs text-violet-200"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </OrnateCard>
               );
             })}
@@ -1568,12 +1852,13 @@ export function CharacterSheetView({
               <OrnateCard className="p-4">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 mb-3 flex items-center gap-2">
                   <Shield className="w-4 h-4 text-amber-300" />
-                  Saving Throws
+                  {t('savingThrowsTitle')}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
                   {ABILITY_DEFINITIONS.map((def) => {
                     const save = sheet.savingThrows[def.key];
                     const comp = computed.savingThrows[def.key];
+                    const abilityLabel = isFa ? ABILITY_FA[def.key].label : def.label;
                     return (
                       <div
                         key={def.key}
@@ -1612,13 +1897,18 @@ export function CharacterSheetView({
                             <AbilityIcon ability={def.key} className="w-3.5 h-3.5" />
                           </span>
                           <span className="text-xs font-medium text-zinc-200 truncate">
-                            {def.label}
+                            {abilityLabel}
                           </span>
                         </div>
 
                         <button
                           type="button"
-                          onClick={() => onRollD20(`${def.label} Save`, comp.total)}
+                          onClick={() =>
+                            onRollD20(
+                              isFa ? `نجات ${abilityLabel}` : `${def.label} Save`,
+                              comp.total,
+                            )
+                          }
                           className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/25 text-amber-200 font-mono-num text-xs font-bold transition"
                           title={comp.breakdown.join(' | ')}
                         >
@@ -1635,7 +1925,7 @@ export function CharacterSheetView({
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div className="rounded-lg bg-black/40 border border-amber-500/15 p-2">
                     <div className="text-[10px] uppercase tracking-wider text-zinc-400">
-                      Pass. Perc
+                      {t('passivePerception')}
                     </div>
                     <div className="font-mono-num text-lg font-bold text-amber-100">
                       {computed.passives.perception}
@@ -1643,7 +1933,7 @@ export function CharacterSheetView({
                   </div>
                   <div className="rounded-lg bg-black/40 border border-amber-500/15 p-2">
                     <div className="text-[10px] uppercase tracking-wider text-zinc-400">
-                      Pass. Inv
+                      {t('passiveInvestigation')}
                     </div>
                     <div className="font-mono-num text-lg font-bold text-amber-100">
                       {computed.passives.investigation}
@@ -1651,7 +1941,7 @@ export function CharacterSheetView({
                   </div>
                   <div className="rounded-lg bg-black/40 border border-amber-500/15 p-2">
                     <div className="text-[10px] uppercase tracking-wider text-zinc-400">
-                      Pass. Ins
+                      {t('passiveInsight')}
                     </div>
                     <div className="font-mono-num text-lg font-bold text-amber-100">
                       {computed.passives.insight}
@@ -1665,10 +1955,10 @@ export function CharacterSheetView({
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-display text-sm font-bold uppercase tracking-wider text-rose-200 flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-rose-400" />
-                    Conditions &amp; Exhaustion
+                    {t('conditionsExhaustion')}
                   </h3>
                   <span className="text-[11px] font-mono-num text-amber-200">
-                    Exhaustion: {sheet.combat.exhaustion}/6
+                    {t('exhaustionLevel')}: {sheet.combat.exhaustion}/6
                   </span>
                 </div>
 
@@ -1702,8 +1992,12 @@ export function CharacterSheetView({
                 {sheet.combat.exhaustion > 0 && (
                   <p className="text-[11px] text-rose-200/90 mb-2.5">
                     {ruleset === '2024'
-                      ? `2024 Rules: ${-2 * sheet.combat.exhaustion} penalty to all d20 tests, -${5 * sheet.combat.exhaustion} ft speed.`
-                      : `2014 Rules: ${EXHAUSTION_2014_EFFECTS[sheet.combat.exhaustion]}`}
+                      ? isFa
+                        ? `قوانین 2024: جریمه ${-2 * sheet.combat.exhaustion} در همه آزمون‌های d20 و کاهش ${5 * sheet.combat.exhaustion} فوت سرعت.`
+                        : `2024 Rules: ${-2 * sheet.combat.exhaustion} penalty to all d20 tests, -${5 * sheet.combat.exhaustion} ft speed.`
+                      : isFa
+                        ? `قوانین 2014: ${EXHAUSTION_2014_FA[sheet.combat.exhaustion]}`
+                        : `2014 Rules: ${EXHAUSTION_2014_EFFECTS[sheet.combat.exhaustion]}`}
                   </p>
                 )}
 
@@ -1721,7 +2015,7 @@ export function CharacterSheetView({
                             : 'bg-black/35 border-zinc-800 text-zinc-400 hover:text-zinc-200'
                         }`}
                       >
-                        {cond}
+                        {translateCondition(cond, lang)}
                       </button>
                     );
                   })}
@@ -1753,73 +2047,86 @@ export function CharacterSheetView({
                     type="text"
                     value={customCondition}
                     onChange={(e) => setCustomCondition(e.target.value)}
-                    placeholder="Add custom condition (e.g. Hexed)..."
+                    placeholder={t('customConditionPlaceholder')}
                     className="flex-1 rounded-lg bg-black/50 border border-zinc-800 px-2.5 py-1 text-xs text-zinc-200"
                   />
                   <button
                     type="submit"
                     className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-amber-200 font-semibold"
                   >
-                    Add
+                    {t('add')}
                   </button>
                 </form>
               </OrnateCard>
 
               {/* MODULAR HOMEBREW MODIFIERS */}
               <OrnateCard className="p-4" glow="violet">
-                <h3 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200 mb-1 flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-violet-300" />
-                  Active Blessings, Curses &amp; Modifiers
-                </h3>
-                <p className="text-[11px] text-zinc-400 mb-3">
-                  Modular homebrew effects automatically update every affected stat.
-                </p>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <h3 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-violet-300" />
+                    {t('activeModifiersTitle')}
+                  </h3>
+                  {!editStatsMode && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddModifier((v) => !v)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-600/25 hover:bg-violet-600/45 border border-violet-400/40 text-violet-100 text-[11px] font-semibold transition"
+                    >
+                      <Plus className="w-3 h-3" /> {t('add')}
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-zinc-400 mb-3">{t('activeModifiersDesc')}</p>
 
-                <form onSubmit={handleAddModifier} className="grid grid-cols-12 gap-1.5 mb-3">
-                  <input
-                    type="text"
-                    value={modSource}
-                    onChange={(e) => setModSource(e.target.value)}
-                    placeholder="Effect name (e.g. Blessing of Dumat)"
-                    className="col-span-12 sm:col-span-6 rounded-lg bg-black/50 border border-violet-400/25 px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-violet-400"
-                  />
-                  <select
-                    value={modTarget}
-                    onChange={(e) => setModTarget(e.target.value as ModifierTarget)}
-                    className="col-span-12 sm:col-span-6 rounded-lg bg-black/70 border border-violet-400/25 px-2 py-1.5 text-xs text-zinc-100"
-                  >
-                    {MODIFIER_TARGETS.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={modMode}
-                    onChange={(e) => setModMode(e.target.value as 'add' | 'set')}
-                    className="col-span-4 rounded-lg bg-black/70 border border-violet-400/25 px-2 py-1.5 text-xs text-zinc-100"
-                  >
-                    <option value="add">Add (+/-)</option>
-                    <option value="set">Set Value</option>
-                  </select>
-                  <input
-                    type="number"
-                    value={modValue}
-                    onChange={(e) => setModValue(e.target.value)}
-                    className="col-span-4 rounded-lg bg-black/50 border border-violet-400/25 px-2 py-1.5 text-xs font-mono-num text-amber-100"
-                  />
-                  <button
-                    type="submit"
-                    className="col-span-4 rounded-lg bg-violet-600/35 hover:bg-violet-600/55 border border-violet-400/50 text-violet-100 text-xs font-semibold flex items-center justify-center gap-1 transition"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Add
-                  </button>
-                </form>
+                {(editStatsMode || showAddModifier) && (
+                  <form onSubmit={handleAddModifier} className="grid grid-cols-12 gap-1.5 mb-3">
+                    <input
+                      type="text"
+                      value={modSource}
+                      onChange={(e) => setModSource(e.target.value)}
+                      placeholder={
+                        isFa ? 'نام اثر (مثلاً برکت دومات)' : 'Effect name (e.g. Blessing of Dumat)'
+                      }
+                      className="col-span-12 sm:col-span-6 rounded-lg bg-black/50 border border-violet-400/25 px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-violet-400"
+                    />
+                    <select
+                      value={modTarget}
+                      onChange={(e) => setModTarget(e.target.value as ModifierTarget)}
+                      className="col-span-12 sm:col-span-6 rounded-lg bg-black/70 border border-violet-400/25 px-2 py-1.5 text-xs text-zinc-100"
+                    >
+                      {MODIFIER_TARGETS.map((mt) => (
+                        <option key={mt.value} value={mt.value}>
+                          {mt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={modMode}
+                      onChange={(e) => setModMode(e.target.value as 'add' | 'set')}
+                      className="col-span-4 rounded-lg bg-black/70 border border-violet-400/25 px-2 py-1.5 text-xs text-zinc-100"
+                    >
+                      <option value="add">{isFa ? 'افزودن (+/-)' : 'Add (+/-)'}</option>
+                      <option value="set">{isFa ? 'تنظیم مقدار' : 'Set Value'}</option>
+                    </select>
+                    <input
+                      type="number"
+                      value={modValue}
+                      onChange={(e) => setModValue(e.target.value)}
+                      className="col-span-4 rounded-lg bg-black/50 border border-violet-400/25 px-2 py-1.5 text-xs font-mono-num text-amber-100"
+                    />
+                    <button
+                      type="submit"
+                      className="col-span-4 rounded-lg bg-violet-600/35 hover:bg-violet-600/55 border border-violet-400/50 text-violet-100 text-xs font-semibold flex items-center justify-center gap-1 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> {t('add')}
+                    </button>
+                  </form>
+                )}
 
-                <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-1">
+                <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pe-1">
                   {(sheet.modifiers ?? []).length === 0 && (
                     <p className="text-xs text-zinc-500 text-center py-2">
-                      No active modifiers yet.
+                      {t('noModifiersYet')}
                     </p>
                   )}
                   {(sheet.modifiers ?? []).map((mod) => (
@@ -1845,7 +2152,7 @@ export function CharacterSheetView({
                             true,
                           )
                         }
-                        className="flex items-center gap-2 min-w-0 text-left"
+                        className="flex items-center gap-2 min-w-0 text-start"
                       >
                         <span
                           className={`w-3 h-3 rounded-sm border shrink-0 ${
@@ -1886,17 +2193,15 @@ export function CharacterSheetView({
                 <div>
                   <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
                     <Award className="w-4 h-4 text-emerald-300" />
-                    Skills &amp; Proficiencies
+                    {t('skillsProfTitle')}
                   </h3>
-                  <p className="text-[11px] text-zinc-400">
-                    Click the badge to cycle None → Half → Prof → Expertise. Click roll to cast d20.
-                  </p>
+                  <p className="text-[11px] text-zinc-400">{t('skillsProfDesc')}</p>
                 </div>
                 <input
                   type="search"
                   value={skillFilter}
                   onChange={(e) => setSkillFilter(e.target.value)}
-                  placeholder="Filter skills..."
+                  placeholder={t('filterSkillsPlaceholder')}
                   className="sm:w-44 rounded-lg bg-black/50 border border-amber-500/20 px-2.5 py-1.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-400"
                 />
               </div>
@@ -1904,11 +2209,15 @@ export function CharacterSheetView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 {filteredSkills.map((def) => {
                   const sk = computed.skills[def.id];
+                  const skillName = isFa ? SKILL_FA[def.id] : def.name;
+                  const abilShort = isFa ? ABILITY_FA[def.ability].short : def.ability;
                   const profLabel =
                     sk.proficiency === 'expertise'
                       ? '2x'
                       : sk.proficiency === 'proficient'
-                        ? 'P'
+                        ? isFa
+                          ? 'ت'
+                          : 'P'
                         : sk.proficiency === 'half'
                           ? '½'
                           : '·';
@@ -1947,22 +2256,30 @@ export function CharacterSheetView({
                             )
                           }
                           className={`w-6 h-6 rounded-md border text-[11px] font-bold flex items-center justify-center shrink-0 transition ${profStyle}`}
-                          title={`Proficiency: ${sk.proficiency} (click to cycle)`}
+                          title={
+                            isFa
+                              ? `تبحر: ${PROFICIENCY_TIER_FA[sk.proficiency]}`
+                              : `Proficiency: ${sk.proficiency} (click to cycle)`
+                          }
                         >
                           {profLabel}
                         </button>
                         <span className="text-amber-200/70 shrink-0">
                           <SkillIcon skillId={def.id} className="w-3.5 h-3.5" />
                         </span>
-                        <span className="text-xs font-medium text-zinc-100 truncate">{def.name}</span>
+                        <span className="text-xs font-medium text-zinc-100 truncate">
+                          {skillName}
+                        </span>
                         <span className="text-[10px] uppercase text-zinc-500 shrink-0">
-                          {def.ability}
+                          {abilShort}
                         </span>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => onRollD20(`${def.name} (${def.ability.toUpperCase()})`, sk.total)}
+                        onClick={() =>
+                          onRollD20(`${skillName} (${abilShort.toUpperCase()})`, sk.total)
+                        }
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/10 hover:bg-amber-500/25 text-amber-200 font-mono-num text-xs font-bold shrink-0 transition"
                         title={sk.breakdown.join(' | ')}
                       >

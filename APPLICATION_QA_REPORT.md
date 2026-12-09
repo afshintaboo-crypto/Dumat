@@ -90,7 +90,31 @@ Exactly **7 authorized playable characters** and **7 authorized players** exist 
 
 ---
 
-## 6. Deployment Status
+## 6. Bilingual Persian (Farsi) Localization & Character Sheet Accessibility Retouch
 
-- **Supabase Database & Edge Function (`codex` v7):** Deployed and verified live.
+### Accessibility & Clarity Retouches (All Existing Tabs & Features Preserved)
+- **Play Mode vs Edit Stats Toggle (`CharacterSheetView.tsx`):** Defaults to clean **Play Mode**, turning the 6 ability score cards into uncluttered 1-click d20 roll buttons and collapsing the raw Base/Bonus/Override micro-inputs and modifier creation form until toggled into **Edit Stats** mode.
+- **Quick Combat Bar:** Added directly above the sheet tabs so players have 1-click access to their primary weapon Hit & Damage rolls, Spell Save DC / Spell Attack rolls, and 1-click shortcuts to **Melly's Summons** or **Seren's Companions**.
+- **Plain-Language Tab Helper Bar:** Displays a concise 1-line guide beneath the tabs in both English and Persian explaining what each tab does.
+- **Combat, Spell & Save Polish:**
+  - Removed dead dice computation running on every render in `DiceTray.tsx`.
+  - Added 1-click **Crit** damage button and Extra Attack pill in `CombatActionsPanel.tsx`.
+  - Added **Upcast slot-level picker**, friendly empty-slot warning banner, and collapsible long spell/feature descriptions in `SpellsGrimoirePanel.tsx` & `FeaturesLorePanel.tsx`.
+  - Added **0 HP Death Saves pulsing alert + 1-click d20 roll**, **Retry Save** button on network failure, and a global **Offline Status Banner** (`App.tsx`).
+
+### Full English / Persian (فارسی) Support
+- **Language Switcher Tab (`EN` | `فارسی`):** Placed in the top header bar, persisted in `localStorage` (`dumat_codex_lang`), automatically switches `<html lang="fa" dir="rtl">`, loads the **Vazirmatn** Persian font, and isolates dice formulas & signed modifiers in LTR (`direction: ltr; unicode-bidi: isolate`).
+- **Open-Licensed Compendium (`src/i18n/faCompendium.json`):** Translated **2,849 entries** (all SRD/Open5e classes, subclasses, races, spells, weapons, armors, magic items, feats, and homebrew vault entries), code-split into its own lazy Vite chunk (`faCompendium-*.js`) loaded only when Persian is active, supporting search in both English and Persian.
+- **Protected Private Campaign Data (`sheet.fa` in Supabase):** Translated **656 entries** covering all 7 live characters (proficiencies, armor, attacks, resources, inventory, features, spells, Melly's 7 summons, and Seren's 2 companions) and merged directly into each character's protected `sheet.fa` JSONB field in Supabase without committing private campaign data to GitHub or altering live gameplay progress.
+
+### Bilingual QA Results
+- **Unit & Integration Tests (`npm.cmd test`):** 5 test files, **17/17 tests passed** (including `src/i18n/i18n.test.ts` verifying 100% EN/FA key & variable parity, D&D term mappings, and `faCompendium.json` integrity).
+- **Bilingual Playwright E2E (EN LTR + FA RTL):** Passed on Windows Desktop (1280×800), Android Pixel 7 (412×915), and iPhone 14 Pro (390×844) with **`EN_overflow=false`, `FA_RTL_overflow=false`, `consoleErrors=0`, `pageErrors=0`**.
+- **Security Scan:** Confirmed `0` private campaign files, `0` `.webp` assets, `0` private campaign name leaks in `src/i18n/`, and `0` secrets/tokens inside the repository.
+
+---
+
+## 7. Deployment Status
+
+- **Supabase Database & Edge Function (`codex` v7 + `sheet.fa`):** Deployed and verified live.
 - **Frontend (GitHub Pages):** Committed and pushed to `main` for automatic GitHub Actions deployment.

@@ -27,9 +27,19 @@ import type {
   CompanionCreature,
 } from '../../types/codex';
 import { CompanionEditorPanel } from './CompanionEditorPanel';
+import {
+  ABILITY_FA,
+  COMPANION_KIND_FA,
+  translateCondition,
+  translateDamageType,
+  translateShortField,
+  translateSkillKey,
+} from '../../i18n/dndTerms';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface CompanionSheetCardProps {
   companion: CompanionCreature;
+  sheetFa?: Record<string, { n: string; d?: string }>;
   ownerName: string;
   isDm: boolean;
   statCardUrl: string | null;
@@ -49,12 +59,9 @@ interface CompanionSheetCardProps {
   onOpenLightbox: (title: string, url: string) => void;
 }
 
-function formatSkillName(key: string): string {
-  return key.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase());
-}
-
 export function CompanionSheetCard({
   companion,
+  sheetFa,
   ownerName,
   isDm,
   statCardUrl,
@@ -65,10 +72,20 @@ export function CompanionSheetCard({
   onRollExpression,
   onOpenLightbox,
 }: CompanionSheetCardProps) {
+  const { lang, isFa, t, trEntry } = useI18n();
   const [editing, setEditing] = useState(false);
   const [hpDelta, setHpDelta] = useState('5');
   const [customCond, setCustomCond] = useState('');
   const [chargingActive, setChargingActive] = useState(false);
+
+  const trCompMeta = trEntry(sheetFa, `comp:${companion.id}:meta`, companion.name, companion.subtitle ?? '');
+  const compDisplayName = trCompMeta.name;
+  const metaParts = isFa && sheetFa?.[`comp:${companion.id}:meta`]?.d
+    ? sheetFa[`comp:${companion.id}:meta`].d!.split('|').map((s) => s.trim())
+    : [];
+  const faSubtitle = metaParts[0] || '';
+  const faType = metaParts[1] || '';
+  const faLangs = metaParts[2] || '';
 
   if (isDm && editing) {
     return (
@@ -121,13 +138,19 @@ export function CompanionSheetCard({
 
   async function handleGrantSerenTempHp(act: CompanionActionEntry) {
     const formula = act.serenSpecial?.temporaryHpFormula || '2d6';
+    const trAct = trEntry(sheetFa, `comp:${act.id}`, act.name, act.text);
     const confirmed = window.confirm(
-      `Confirm ${ownerName} can hear ${companion.name}'s ${act.name} and roll ${formula} temporary HP?`,
+      t('confirmTempHp', {
+        owner: ownerName,
+        comp: compDisplayName,
+        action: trAct.name,
+        dice: formula,
+      }),
     );
     if (!confirmed) return;
 
     const outcome = rollDiceExpression(formula, 'normal');
-    await onRollExpression(formula, `${companion.name}: ${act.name} → ${ownerName} Temp HP`);
+    await onRollExpression(formula, `${compDisplayName}: ${trAct.name} → ${ownerName}`);
     onUpdateOwnerSheet(
       (prev) => ({
         ...prev,
@@ -159,18 +182,27 @@ export function CompanionSheetCard({
           {title}
         </h5>
         {items.map((act) => {
+          const trAct = trEntry(sheetFa, `comp:${act.id}`, act.name, act.text);
           const isMultiattack = Boolean(act.attackCount && act.attackName);
           const linkedAttack = isMultiattack
             ? findAttackByName(act.attackName)
             : act.targetConstraint
               ? findAttackByName('Fey Bite')
               : undefined;
+          const trLinked = linkedAttack
+            ? trEntry(sheetFa, `comp:${linkedAttack.id}`, linkedAttack.name, linkedAttack.text)
+            : null;
           const rechargeLabel = act.recharge
             ? act.recharge.success.length === 1
-              ? `Recharge ${act.recharge.success[0]}`
-              : `Recharge ${act.recharge.success[0]}–${act.recharge.success[act.recharge.success.length - 1]}`
+              ? isFa
+                ? `بازشارژ ${act.recharge.success[0]}`
+                : `Recharge ${act.recharge.success[0]}`
+              : isFa
+                ? `بازشارژ ${act.recharge.success[0]}–${act.recharge.success[act.recharge.success.length - 1]}`
+                : `Recharge ${act.recharge.success[0]}–${act.recharge.success[act.recharge.success.length - 1]}`
             : null;
           const available = act.rechargeAvailable !== false;
+          const dmgTypeLabel = translateDamageType(act.damageType ?? '', lang);
 
           return (
             <div
@@ -179,17 +211,23 @@ export function CompanionSheetCard({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-sm text-amber-100">{act.name}</span>
+                  <span className="font-semibold text-sm text-amber-100">{trAct.name}</span>
                   <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase border ${badgeClass}`}>
                     {group === 'actions'
-                      ? 'Action'
+                      ? isFa
+                        ? 'کنش'
+                        : 'Action'
                       : group === 'bonusActions'
-                        ? 'Bonus Action'
-                        : 'Reaction'}
+                        ? isFa
+                          ? 'کنش فرعی'
+                          : 'Bonus Action'
+                        : isFa
+                          ? 'واکنش'
+                          : 'Reaction'}
                   </span>
                   {act.automationStatus === 'requires_dm_review' && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-violet-500/20 border border-violet-400/50 text-violet-200 text-[10px] font-semibold">
-                      DM Ruling: Reroll Attack &amp; Use Lower
+                      {t('dmRulingReroll')}
                     </span>
                   )}
                   {rechargeLabel && (
@@ -215,7 +253,7 @@ export function CompanionSheetCard({
                           : 'bg-zinc-900 border-zinc-700 text-zinc-400'
                       }`}
                     >
-                      {rechargeLabel}: {available ? 'Ready' : 'Expended'}
+                      {rechargeLabel}: {available ? t('ready') : t('expended')}
                     </button>
                   )}
                 </div>
@@ -226,11 +264,12 @@ export function CompanionSheetCard({
                     <button
                       type="button"
                       onClick={() =>
-                        void onRollD20(`${companion.name}: ${act.name} Attack`, act.attackBonus!)
+                        void onRollD20(`${compDisplayName}: ${trAct.name}`, act.attackBonus!)
                       }
-                      className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-mono-num font-bold transition"
+                      className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-bold transition"
                     >
-                      <Dices className="w-3.5 h-3.5" /> Hit {formatSigned(act.attackBonus)}
+                      <Dices className="w-3.5 h-3.5" /> {t('hitBtn')}{' '}
+                      <span className="font-mono-num">{formatSigned(act.attackBonus)}</span>
                     </button>
                   )}
 
@@ -244,18 +283,24 @@ export function CompanionSheetCard({
                             : act.damageFormula!;
                         void onRollExpression(
                           formula,
-                          `${companion.name}: ${act.name}${
-                            act.conditionalDamage && chargingActive ? ' (Charging!)' : ''
-                          } (${act.damageType ?? 'damage'})`,
+                          `${compDisplayName}: ${trAct.name}${
+                            act.conditionalDamage && chargingActive
+                              ? isFa
+                                ? ' (شارژ!)'
+                                : ' (Charging!)'
+                              : ''
+                          } (${dmgTypeLabel || t('dmgBtn')})`,
                         );
                       }}
-                      className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 text-xs font-mono-num font-bold transition"
+                      className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 text-xs font-bold transition"
                     >
                       <Flame className="w-3.5 h-3.5" />
-                      {act.conditionalDamage && chargingActive
-                        ? `${act.damageFormula} + ${act.conditionalDamage.formula}`
-                        : act.damageFormula}{' '}
-                      {act.damageType ?? ''}
+                      <span className="font-mono-num">
+                        {act.conditionalDamage && chargingActive
+                          ? `${act.damageFormula} + ${act.conditionalDamage.formula}`
+                          : act.damageFormula}
+                      </span>{' '}
+                      {dmgTypeLabel}
                     </button>
                   )}
 
@@ -265,13 +310,14 @@ export function CompanionSheetCard({
                       onClick={() =>
                         void onRollExpression(
                           act.extraDamage!.formula,
-                          `${companion.name}: ${act.name} Extra (${act.extraDamage!.type})`,
+                          `${compDisplayName}: ${trAct.name} (${translateDamageType(act.extraDamage!.type, lang)})`,
                         )
                       }
-                      className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/50 text-violet-100 text-xs font-mono-num font-bold transition"
+                      className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/50 text-violet-100 text-xs font-bold transition"
                     >
-                      <Sparkles className="w-3.5 h-3.5" /> +{act.extraDamage.formula}{' '}
-                      {act.extraDamage.type}
+                      <Sparkles className="w-3.5 h-3.5" />{' '}
+                      <span className="font-mono-num">+{act.extraDamage.formula}</span>{' '}
+                      {translateDamageType(act.extraDamage.type, lang)}
                     </button>
                   )}
 
@@ -281,8 +327,11 @@ export function CompanionSheetCard({
                       onClick={() => void handleGrantSerenTempHp(act)}
                       className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-cyan-100 text-xs font-semibold transition"
                     >
-                      <HeartPulse className="w-3.5 h-3.5" /> Grant {ownerName}{' '}
-                      {act.serenSpecial.temporaryHpFormula} Temp HP
+                      <HeartPulse className="w-3.5 h-3.5" />{' '}
+                      {t('grantTempHpBtn', {
+                        owner: ownerName,
+                        dice: act.serenSpecial.temporaryHpFormula,
+                      })}
                     </button>
                   )}
 
@@ -292,7 +341,7 @@ export function CompanionSheetCard({
                       onClick={() => void handleRollRecharge(group, act)}
                       className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/45 text-violet-100 text-[11px] font-semibold transition"
                     >
-                      <RefreshCw className="w-3 h-3" /> Roll {act.recharge.die}
+                      <RefreshCw className="w-3 h-3" /> {t('rollDie', { die: act.recharge.die })}
                     </button>
                   )}
                 </div>
@@ -308,21 +357,27 @@ export function CompanionSheetCard({
                       onChange={(e) => setChargingActive(e.target.checked)}
                     />
                     <span>
-                      Charging ({act.conditionalDamage.minimumStraightMovementFt ?? 20}+ ft straight
-                      toward {act.conditionalDamage.maximumTargetSize ?? 'Huge'} or smaller):{' '}
-                      <strong>+{act.conditionalDamage.formula} {act.conditionalDamage.type}</strong>
+                      {t('chargingToggle', {
+                        dist: act.conditionalDamage.minimumStraightMovementFt ?? 20,
+                        size: translateShortField(
+                          act.conditionalDamage.maximumTargetSize ?? 'Huge',
+                          lang,
+                        ),
+                        dice: act.conditionalDamage.formula,
+                        type: translateDamageType(act.conditionalDamage.type, lang),
+                      })}
                     </span>
                   </label>
                   {chargingActive && act.conditionalDamage.conditionApplied && (
                     <span className="px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-100 text-[10px] font-bold uppercase">
-                      Applies {act.conditionalDamage.conditionApplied} (No Save)
+                      {t('appliesProneNoSave')}
                     </span>
                   )}
                 </div>
               )}
 
               {/* Multiattack independent resolution */}
-              {isMultiattack && linkedAttack && typeof linkedAttack.attackBonus === 'number' && (
+              {isMultiattack && linkedAttack && trLinked && typeof linkedAttack.attackBonus === 'number' && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {Array.from({ length: act.attackCount! }).map((_, idx) => (
                     <div
@@ -330,13 +385,13 @@ export function CompanionSheetCard({
                       className="inline-flex items-center gap-1 rounded-lg bg-black/55 border border-amber-500/25 p-1"
                     >
                       <span className="text-[10px] text-zinc-400 px-1.5">
-                        #{idx + 1} {linkedAttack.name}
+                        #{idx + 1} {trLinked.name}
                       </span>
                       <button
                         type="button"
                         onClick={() =>
                           void onRollD20(
-                            `${companion.name}: ${linkedAttack.name} #${idx + 1}`,
+                            `${compDisplayName}: ${trLinked.name} #${idx + 1}`,
                             linkedAttack.attackBonus!,
                           )
                         }
@@ -354,7 +409,7 @@ export function CompanionSheetCard({
                                 : linkedAttack.damageFormula!;
                             void onRollExpression(
                               f,
-                              `${companion.name}: ${linkedAttack.name} #${idx + 1} Damage`,
+                              `${compDisplayName}: ${trLinked.name} #${idx + 1}`,
                             );
                           }}
                           className="px-2 py-1 rounded bg-rose-500/25 hover:bg-rose-500/40 text-rose-100 text-[11px] font-mono-num font-bold"
@@ -370,19 +425,20 @@ export function CompanionSheetCard({
               )}
 
               {/* Vanishing Snap linked Fey Bite */}
-              {!isMultiattack && linkedAttack && typeof linkedAttack.attackBonus === 'number' && (
+              {!isMultiattack && linkedAttack && trLinked && typeof linkedAttack.attackBonus === 'number' && (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() =>
                       void onRollD20(
-                        `${companion.name}: ${act.name} (${linkedAttack.name})`,
+                        `${compDisplayName}: ${trAct.name} (${trLinked.name})`,
                         linkedAttack.attackBonus!,
                       )
                     }
-                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/45 text-amber-100 text-xs font-mono-num font-bold"
+                    className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/45 text-amber-100 text-xs font-bold"
                   >
-                    {linkedAttack.name} {formatSigned(linkedAttack.attackBonus!)}
+                    {trLinked.name}{' '}
+                    <span className="font-mono-num">{formatSigned(linkedAttack.attackBonus!)}</span>
                   </button>
                   {linkedAttack.damageFormula && (
                     <button
@@ -390,26 +446,29 @@ export function CompanionSheetCard({
                       onClick={() =>
                         void onRollExpression(
                           linkedAttack.damageFormula!,
-                          `${companion.name}: ${linkedAttack.name} Damage`,
+                          `${compDisplayName}: ${trLinked.name}`,
                         )
                       }
-                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/45 text-rose-100 text-xs font-mono-num font-bold"
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/45 text-rose-100 text-xs font-bold"
                     >
-                      {linkedAttack.damageFormula} {linkedAttack.damageType ?? ''}
+                      <span className="font-mono-num">{linkedAttack.damageFormula}</span>{' '}
+                      {translateDamageType(linkedAttack.damageType ?? '', lang)}
                     </button>
                   )}
                 </div>
               )}
 
               {act.save && (
-                <div className="text-[11px] text-violet-200 font-mono-num">
-                  Save: DC {act.save.dc} {act.save.ability.toUpperCase()}
-                  {act.save.onFailure ? ` • Fail: ${act.save.onFailure}` : ''}
-                  {act.save.onSuccess ? ` • Success: ${act.save.onSuccess}` : ''}
+                <div className="text-[11px] text-violet-200">
+                  {isFa ? 'پرتاب نجات:' : 'Save:'}{' '}
+                  <span className="font-mono-num">DC {act.save.dc}</span>{' '}
+                  {isFa
+                    ? ABILITY_FA[act.save.ability]?.label ?? act.save.ability
+                    : act.save.ability.toUpperCase()}
                 </div>
               )}
 
-              <p className="text-xs text-zinc-300 leading-relaxed">{act.text}</p>
+              <p className="text-xs text-zinc-300 leading-relaxed">{trAct.desc}</p>
             </div>
           );
         })}
@@ -429,9 +488,9 @@ export function CompanionSheetCard({
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h4 className="font-display text-xl font-bold text-amber-100">{companion.name}</h4>
+            <h4 className="font-display text-xl font-bold text-amber-100">{compDisplayName}</h4>
             <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] uppercase font-semibold">
-              {companion.kind}
+              {isFa ? COMPANION_KIND_FA[companion.kind] : companion.kind}
             </span>
             {companion.challengeRating !== null && companion.challengeRating !== undefined && (
               <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px] font-mono-num font-bold">
@@ -445,12 +504,20 @@ export function CompanionSheetCard({
             )}
           </div>
           <p className="font-lore text-sm text-zinc-300 mt-0.5">
-            {companion.subtitle
-              ? `${companion.subtitle} • `
-              : ''}
-            {[companion.size, companion.creatureType, companion.alignment]
-              .filter(Boolean)
-              .join(' • ')}
+            {isFa && faSubtitle
+              ? `${faSubtitle} • `
+              : companion.subtitle
+                ? `${companion.subtitle} • `
+                : ''}
+            {isFa && faType
+              ? [translateShortField(companion.size, 'fa'), faType].filter(Boolean).join(' • ')
+              : [
+                  translateShortField(companion.size, lang),
+                  translateShortField(companion.creatureType, lang),
+                  translateShortField(companion.alignment, lang),
+                ]
+                  .filter(Boolean)
+                  .join(' • ')}
             {companion.statBlockName && companion.statBlockName !== companion.name
               ? ` (${companion.statBlockName})`
               : ''}
@@ -473,18 +540,18 @@ export function CompanionSheetCard({
                 : 'bg-zinc-900 border-zinc-700 text-zinc-400'
             }`}
           >
-            {companion.active ? 'Active in Combat' : 'Inactive'}
+            {companion.active ? t('activeInCombat') : t('inactive')}
           </button>
 
           {statCardUrl && (
             <button
               type="button"
               onClick={() =>
-                onOpenLightbox(`${companion.name} — Original Stat Card`, statCardUrl)
+                onOpenLightbox(`${compDisplayName} — ${t('statCardBtn')}`, statCardUrl)
               }
               className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-black/50 hover:bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs font-semibold"
             >
-              <Eye className="w-3.5 h-3.5" /> Stat Card
+              <Eye className="w-3.5 h-3.5" /> {t('statCardBtn')}
             </button>
           )}
 
@@ -494,19 +561,23 @@ export function CompanionSheetCard({
               onClick={() => setEditing(true)}
               className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 text-violet-100 text-xs font-semibold"
             >
-              <Edit3 className="w-3.5 h-3.5" /> DM Edit
+              <Edit3 className="w-3.5 h-3.5" /> {t('dmEdit')}
             </button>
           )}
 
           <button
             type="button"
             onClick={() => {
-              if (window.confirm(`Remove companion ${companion.name}?`)) {
+              if (
+                window.confirm(
+                  isFa ? `حذف همراه ${compDisplayName}؟` : `Remove companion ${companion.name}?`,
+                )
+              ) {
                 onDeleteCompanion();
               }
             }}
             className="min-h-[38px] p-2 rounded-lg text-zinc-500 hover:text-rose-400"
-            title="Remove companion"
+            title={isFa ? 'حذف همراه' : 'Remove companion'}
           >
             <Trash2 className="w-4 h-4" />
           </button>
@@ -517,7 +588,7 @@ export function CompanionSheetCard({
       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
         <div className="sm:col-span-3 rounded-xl bg-black/45 border border-amber-500/25 p-3 flex flex-col justify-between">
           <span className="text-[11px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-            <Shield className="w-3.5 h-3.5 text-amber-300" /> Armor Class
+            <Shield className="w-3.5 h-3.5 text-amber-300" /> {t('armorClass')}
           </span>
           <div className="font-mono-num text-3xl font-bold text-amber-100 my-1">
             {companion.ac}
@@ -526,11 +597,12 @@ export function CompanionSheetCard({
             <button
               type="button"
               onClick={() =>
-                void onRollD20(`${companion.name}: Initiative`, companion.initiative!)
+                void onRollD20(`${compDisplayName}: ${t('initiative')}`, companion.initiative!)
               }
-              className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200 font-mono-num font-semibold"
+              className="inline-flex items-center gap-1 text-xs text-emerald-300 hover:text-emerald-200 font-semibold"
             >
-              <Zap className="w-3.5 h-3.5" /> Init {formatSigned(companion.initiative)}
+              <Zap className="w-3.5 h-3.5" /> {t('initiative')}{' '}
+              <span className="font-mono-num">{formatSigned(companion.initiative)}</span>
             </button>
           )}
         </div>
@@ -538,8 +610,12 @@ export function CompanionSheetCard({
         <div className="sm:col-span-6 rounded-xl bg-black/45 border border-emerald-500/25 p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] uppercase tracking-wider text-emerald-300 flex items-center gap-1">
-              <HeartPulse className="w-3.5 h-3.5" /> HP{' '}
-              {companion.hitDice ? `(${companion.hitDice})` : ''}
+              <HeartPulse className="w-3.5 h-3.5" /> {t('hitPoints')}{' '}
+              {companion.hitDice ? (
+                <span className="font-mono-num">({companion.hitDice})</span>
+              ) : (
+                ''
+              )}
             </span>
             <div className="flex items-center gap-2">
               <span className="font-mono-num text-lg font-bold text-amber-100">
@@ -556,7 +632,7 @@ export function CompanionSheetCard({
                   )
                 }
                 className="p-1.5 rounded bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-emerald-300"
-                title="Reset to Max HP"
+                title={isFa ? 'بازیابی کامل جان' : 'Reset to Max HP'}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -590,7 +666,7 @@ export function CompanionSheetCard({
               }}
               className="min-h-[38px] px-3 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/45 text-rose-200 font-semibold"
             >
-              Damage
+              {t('dmgBtn')}
             </button>
             <button
               type="button"
@@ -604,17 +680,20 @@ export function CompanionSheetCard({
               }}
               className="min-h-[38px] px-3 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/45 text-emerald-200 font-semibold"
             >
-              Heal
+              {t('healBtn')}
             </button>
-            <label className="ml-auto flex items-center gap-1.5 text-[11px] text-cyan-200">
-              Temp
+            <label className="ms-auto flex items-center gap-1.5 text-[11px] text-cyan-200">
+              {t('tempHp')}
               <input
                 type="number"
                 min={0}
                 value={companion.hpTemp ?? 0}
                 onChange={(e) =>
                   onUpdateCompanion(
-                    (c) => ({ ...c, hpTemp: Math.max(0, Math.trunc(Number(e.target.value) || 0)) }),
+                    (c) => ({
+                      ...c,
+                      hpTemp: Math.max(0, Math.trunc(Number(e.target.value) || 0)),
+                    }),
                     `Updated ${companion.name} Temp HP`,
                   )
                 }
@@ -626,23 +705,33 @@ export function CompanionSheetCard({
 
         <div className="sm:col-span-3 rounded-xl bg-black/45 border border-amber-500/25 p-3 flex flex-col justify-between">
           <span className="text-[11px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-            <Wind className="w-3.5 h-3.5 text-cyan-300" /> Speed &amp; Senses
+            <Wind className="w-3.5 h-3.5 text-cyan-300" /> {t('speedsSenses')}
           </span>
-          <div className="text-xs text-amber-100 font-mono-num my-1">
-            Walk {companion.speeds?.walk ?? companion.speed} ft
+          <div className="text-xs text-amber-100 my-1">
+            {isFa ? 'پیاده' : 'Walk'}{' '}
+            <span className="font-mono-num">{companion.speeds?.walk ?? companion.speed}</span>{' '}
+            {isFa ? 'فوت' : 'ft'}
           </div>
           <div className="text-[10px] text-zinc-400 space-y-0.5">
-            {companion.senses?.darkvisionFt && <div>Darkvision {companion.senses.darkvisionFt} ft</div>}
+            {companion.senses?.darkvisionFt && (
+              <div>
+                {isFa ? 'دید در تاریکی' : 'Darkvision'} {companion.senses.darkvisionFt}{' '}
+                {isFa ? 'فوت' : 'ft'}
+              </div>
+            )}
             {companion.senses?.blindsightFt && (
               <div>
-                Blindsight {companion.senses.blindsightFt} ft
+                {isFa ? 'بینایی کور' : 'Blindsight'} {companion.senses.blindsightFt}{' '}
+                {isFa ? 'فوت' : 'ft'}
                 {companion.senses.blindsightCondition
-                  ? ` (${companion.senses.blindsightCondition})`
+                  ? ` (${translateShortField(companion.senses.blindsightCondition, lang)})`
                   : ''}
               </div>
             )}
             {companion.senses?.passivePerception && (
-              <div>Passive Perception {companion.senses.passivePerception}</div>
+              <div>
+                {isFa ? 'ادراک منفعل' : 'Passive Perception'} {companion.senses.passivePerception}
+              </div>
             )}
           </div>
         </div>
@@ -654,35 +743,40 @@ export function CompanionSheetCard({
           {ABILITY_DEFINITIONS.map((ab) => {
             const stat = companion.abilities![ab.key];
             const saveVal = companion.savingThrows?.[ab.key];
+            const abShort = isFa ? ABILITY_FA[ab.key].short : ab.short;
+            const abLabel = isFa ? ABILITY_FA[ab.key].label : ab.label;
             return (
               <div
                 key={ab.key}
                 className="rounded-xl bg-black/45 border border-amber-500/20 p-2 text-center flex flex-col gap-1"
               >
                 <span className="text-[10px] font-display font-bold uppercase text-amber-200">
-                  {ab.short}
+                  {abShort}
                 </span>
                 <button
                   type="button"
-                  onClick={() =>
-                    void onRollD20(`${companion.name}: ${ab.label} Check`, stat.modifier)
-                  }
+                  onClick={() => void onRollD20(`${compDisplayName}: ${abLabel}`, stat.modifier)}
                   className="font-mono-num text-lg font-bold text-amber-100 hover:text-amber-300"
                 >
                   {formatSigned(stat.modifier)}
                 </button>
-                <span className="text-[10px] font-mono-num text-zinc-400">Score {stat.score}</span>
+                <span className="text-[10px] text-zinc-400">
+                  {t('scoreLabel')} <span className="font-mono-num">{stat.score}</span>
+                </span>
                 <button
                   type="button"
                   onClick={() =>
                     void onRollD20(
-                      `${companion.name}: ${ab.short} Save`,
+                      `${compDisplayName}: ${isFa ? `نجات ${abShort}` : `${ab.short} Save`}`,
                       saveVal !== undefined ? saveVal : stat.modifier,
                     )
                   }
-                  className="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-[10px] font-mono-num font-semibold"
+                  className="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-[10px] font-semibold"
                 >
-                  Save {formatSigned(saveVal !== undefined ? saveVal : stat.modifier)}
+                  {isFa ? 'نجات' : 'Save'}{' '}
+                  <span className="font-mono-num">
+                    {formatSigned(saveVal !== undefined ? saveVal : stat.modifier)}
+                  </span>
                 </button>
               </div>
             );
@@ -693,20 +787,26 @@ export function CompanionSheetCard({
       {/* Skills & Languages */}
       {(Object.keys(companion.skills ?? {}).length > 0 || (companion.languages ?? []).length > 0) && (
         <div className="flex flex-wrap items-center gap-1.5">
-          {Object.entries(companion.skills ?? {}).map(([k, bonus]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => void onRollD20(`${companion.name}: ${formatSkillName(k)}`, bonus)}
-              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 hover:bg-amber-500/15 border border-amber-500/25 text-xs text-zinc-200"
-            >
-              <span>{formatSkillName(k)}</span>
-              <span className="font-mono-num font-bold text-amber-200">{formatSigned(bonus)}</span>
-            </button>
-          ))}
+          {Object.entries(companion.skills ?? {}).map(([k, bonus]) => {
+            const skName = translateSkillKey(k, lang);
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => void onRollD20(`${compDisplayName}: ${skName}`, bonus)}
+                className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 hover:bg-amber-500/15 border border-amber-500/25 text-xs text-zinc-200"
+              >
+                <span>{skName}</span>
+                <span className="font-mono-num font-bold text-amber-200">{formatSigned(bonus)}</span>
+              </button>
+            );
+          })}
           {(companion.languages ?? []).length > 0 && (
-            <span className="text-[11px] text-zinc-400 ml-1">
-              Languages: {companion.languages!.join(', ')}
+            <span className="text-[11px] text-zinc-400 ms-1">
+              {t('languagesColon')}{' '}
+              {isFa && faLangs
+                ? faLangs
+                : companion.languages!.map((l) => translateShortField(l, lang)).join(', ')}
             </span>
           )}
         </div>
@@ -720,22 +820,26 @@ export function CompanionSheetCard({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
           {(companion.damageVulnerabilities?.length ?? 0) > 0 && (
             <div className="rounded-lg bg-rose-950/30 border border-rose-500/30 px-2.5 py-1.5 text-rose-200">
-              <strong>Vulnerabilities:</strong> {companion.damageVulnerabilities!.join(', ')}
+              <strong>{t('vulnerabilities')}</strong>{' '}
+              {companion.damageVulnerabilities!.map((d) => translateShortField(d, lang)).join(', ')}
             </div>
           )}
           {(companion.damageResistances?.length ?? 0) > 0 && (
             <div className="rounded-lg bg-amber-950/30 border border-amber-500/30 px-2.5 py-1.5 text-amber-200">
-              <strong>Resistances:</strong> {companion.damageResistances!.join(', ')}
+              <strong>{t('resistancesColon')}</strong>{' '}
+              {companion.damageResistances!.map((d) => translateShortField(d, lang)).join(', ')}
             </div>
           )}
           {(companion.damageImmunities?.length ?? 0) > 0 && (
             <div className="rounded-lg bg-emerald-950/30 border border-emerald-500/30 px-2.5 py-1.5 text-emerald-200">
-              <strong>Damage Immunities:</strong> {companion.damageImmunities!.join(', ')}
+              <strong>{t('damageImmunities')}</strong>{' '}
+              {companion.damageImmunities!.map((d) => translateShortField(d, lang)).join(', ')}
             </div>
           )}
           {(companion.conditionImmunities?.length ?? 0) > 0 && (
             <div className="rounded-lg bg-violet-950/30 border border-violet-500/30 px-2.5 py-1.5 text-violet-200">
-              <strong>Condition Immunities:</strong> {companion.conditionImmunities!.join(', ')}
+              <strong>{t('conditionImmunities')}</strong>{' '}
+              {companion.conditionImmunities!.map((c) => translateCondition(c, lang)).join(', ')}
             </div>
           )}
         </div>
@@ -745,14 +849,14 @@ export function CompanionSheetCard({
       <div className="rounded-xl bg-black/40 border border-amber-500/15 p-3 flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-display font-bold uppercase tracking-wider text-amber-200">
-            Active Conditions ({conditions.length})
+            {t('activeConditions', { count: conditions.length })}
           </span>
           <div className="flex items-center gap-1.5">
             <input
               type="text"
               value={customCond}
               onChange={(e) => setCustomCond(e.target.value)}
-              placeholder="Custom..."
+              placeholder={t('customConditionPlaceholder')}
               className="rounded bg-black/60 border border-zinc-700 px-2 py-1 text-base sm:text-xs text-zinc-200 w-32"
             />
             <button
@@ -774,7 +878,7 @@ export function CompanionSheetCard({
               }}
               className="px-2.5 py-1 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs"
             >
-              Add
+              {t('add')}
             </button>
           </div>
         </div>
@@ -803,7 +907,7 @@ export function CompanionSheetCard({
                     : 'bg-black/40 border-zinc-800 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                {cond}
+                {translateCondition(cond, lang)}
               </button>
             );
           })}
@@ -837,17 +941,21 @@ export function CompanionSheetCard({
           {traits.length > 0 && (
             <div className="lg:col-span-5 flex flex-col gap-2">
               <h5 className="font-display text-xs font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Traits ({traits.length})
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />{' '}
+                {t('traitsTitle', { count: traits.length })}
               </h5>
-              {traits.map((tr) => (
-                <div
-                  key={tr.id}
-                  className="rounded-xl bg-black/45 border border-amber-500/15 p-3 flex flex-col gap-1"
-                >
-                  <span className="font-semibold text-xs text-amber-100">{tr.name}</span>
-                  <p className="text-xs text-zinc-300 leading-relaxed">{tr.text}</p>
-                </div>
-              ))}
+              {traits.map((tr) => {
+                const trTrait = trEntry(sheetFa, `comp:${tr.id}`, tr.name, tr.text);
+                return (
+                  <div
+                    key={tr.id}
+                    className="rounded-xl bg-black/45 border border-amber-500/15 p-3 flex flex-col gap-1"
+                  >
+                    <span className="font-semibold text-xs text-amber-100">{trTrait.name}</span>
+                    <p className="text-xs text-zinc-300 leading-relaxed">{trTrait.desc}</p>
+                  </div>
+                );
+              })}
               {(companion.importNotes?.length ?? 0) > 0 && (
                 <div className="rounded-xl bg-amber-950/20 border border-amber-500/25 p-2.5 text-[11px] text-amber-200/80">
                   {companion.importNotes!.map((n, i) => (
@@ -858,22 +966,24 @@ export function CompanionSheetCard({
             </div>
           )}
 
-          <div className={`${traits.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'} flex flex-col gap-4`}>
+          <div
+            className={`${traits.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'} flex flex-col gap-4`}
+          >
             {renderActionList(
               'actions',
-              'Actions',
+              t('actionsTitle'),
               actions,
               'bg-amber-500/20 border-amber-400/35 text-amber-200',
             )}
             {renderActionList(
               'bonusActions',
-              'Bonus Actions',
+              t('bonusActionsTitle'),
               bonusActions,
               'bg-emerald-500/20 border-emerald-400/35 text-emerald-200',
             )}
             {renderActionList(
               'reactions',
-              'Reactions',
+              t('reactionsTitle'),
               reactions,
               'bg-violet-500/20 border-violet-400/35 text-violet-200',
             )}
@@ -889,15 +999,38 @@ export function CompanionSheetCard({
       {companion.controlRules && (
         <div className="text-[11px] text-zinc-400 border-t border-white/10 pt-2 flex flex-wrap gap-x-4 gap-y-1">
           <span>
-            Command: <strong className="text-zinc-200">{companion.controlRules.commandAction || 'Unspecified (DM Configurable)'}</strong>
+            {t('commandCostLabel')}{' '}
+            <strong className="text-zinc-200">
+              {companion.controlRules.commandAction
+                ? translateShortField(companion.controlRules.commandAction, lang)
+                : t('unspecifiedDm')}
+            </strong>
           </span>
           <span>
-            Initiative: <strong className="text-zinc-200">{companion.controlRules.initiativeRule || 'Unspecified'}</strong>
+            {t('initiativeRuleLabel')}:{' '}
+            <strong className="text-zinc-200">
+              {companion.controlRules.initiativeRule
+                ? translateShortField(companion.controlRules.initiativeRule, lang)
+                : isFa
+                  ? 'نامشخص'
+                  : 'Unspecified'}
+            </strong>
           </span>
           <span>
-            Recovery: <strong className="text-zinc-200">{companion.controlRules.recoveryRule || 'Unspecified'}</strong>
+            {t('recoversLabel')}{' '}
+            <strong className="text-zinc-200">
+              {companion.controlRules.recoveryRule
+                ? translateShortField(companion.controlRules.recoveryRule, lang)
+                : isFa
+                  ? 'نامشخص'
+                  : 'Unspecified'}
+            </strong>
           </span>
-          {companion.sourceReference && <span>Source: {companion.sourceReference}</span>}
+          {companion.sourceReference && (
+            <span>
+              {isFa ? 'منبع:' : 'Source:'} {companion.sourceReference}
+            </span>
+          )}
         </div>
       )}
 

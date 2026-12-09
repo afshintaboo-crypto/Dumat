@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import type { CharacterSheet, FeatureEntry, FeatureKind } from '../../types/codex';
 import { OrnateCard } from '../FantasyArt';
+import { FEATURE_KIND_FA, translateShortField } from '../../i18n/dndTerms';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface FeaturesLorePanelProps {
   sheet: CharacterSheet;
@@ -51,7 +53,9 @@ export function FeaturesLorePanel({
   onUpdateDmNotes,
   onUpdateSheet,
 }: FeaturesLorePanelProps) {
+  const { lang, isFa, t, trEntry } = useI18n();
   const [filterKind, setFilterKind] = useState<'all' | FeatureKind>('all');
+  const [expandedFeats, setExpandedFeats] = useState<Record<string, boolean>>({});
   const [showAdd, setShowAdd] = useState(false);
   const [fName, setFName] = useState('');
   const [fKind, setFKind] = useState<FeatureKind>('class');
@@ -86,6 +90,11 @@ export function FeaturesLorePanel({
     (f) => filterKind === 'all' || f.kind === filterKind,
   );
 
+  const codexId = sheet.identity.codexId || '';
+  const faProfText = isFa && codexId ? sheet.fa?.[`${codexId}:prof`]?.d : undefined;
+  const faVisionText = isFa && codexId ? sheet.fa?.[`${codexId}:vision`]?.n : undefined;
+  const faResText = isFa && codexId ? sheet.fa?.[`${codexId}:res`]?.n : undefined;
+
   return (
     <div className="flex flex-col gap-4">
       {/* FEATURES, BLESSINGS, CURSES & HIDDEN ABILITIES */}
@@ -94,12 +103,9 @@ export function FeaturesLorePanel({
           <div>
             <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
               <Award className="w-4 h-4 text-amber-300" />
-              Traits, Feats, Blessings, Curses &amp; Powers ({sheet.features.length})
+              {t('featuresTitle', { count: sheet.features.length })}
             </h3>
-            <p className="text-[11px] text-zinc-400">
-              Track class features, feats, divine blessings, patron gifts, injuries, and hidden DM
-              powers.
-            </p>
+            <p className="text-[11px] text-zinc-400">{t('featuresDesc')}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -108,10 +114,10 @@ export function FeaturesLorePanel({
               onChange={(e) => setFilterKind(e.target.value as 'all' | FeatureKind)}
               className="rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-zinc-200"
             >
-              <option value="all">All Types</option>
+              <option value="all">{t('allTypes')}</option>
               {FEATURE_KINDS.map((k) => (
                 <option key={k.kind} value={k.kind}>
-                  {k.label}
+                  {isFa ? FEATURE_KIND_FA[k.kind] : k.label}
                 </option>
               ))}
             </select>
@@ -121,7 +127,7 @@ export function FeaturesLorePanel({
               onClick={() => setShowAdd((v) => !v)}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-200 text-xs font-semibold transition"
             >
-              <Plus className="w-3.5 h-3.5" /> Add Feature
+              <Plus className="w-3.5 h-3.5" /> {t('addFeature')}
             </button>
           </div>
         </div>
@@ -204,6 +210,11 @@ export function FeaturesLorePanel({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {visibleFeatures.map((feat) => {
               const meta = FEATURE_KINDS.find((k) => k.kind === feat.kind) ?? FEATURE_KINDS[0];
+              const trFeat = trEntry(sheet.fa, `feat:${feat.id}`, feat.name, feat.description, feat.name);
+              const isExpanded = Boolean(expandedFeats[feat.id]);
+              const isLong = trFeat.desc.length > 320;
+              const shownDesc =
+                isLong && !isExpanded ? `${trFeat.desc.slice(0, 290).trimEnd()}…` : trFeat.desc;
               return (
                 <div
                   key={feat.id}
@@ -216,19 +227,21 @@ export function FeaturesLorePanel({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold text-sm text-amber-100">{feat.name}</span>
+                        <span className="font-semibold text-sm text-amber-100">{trFeat.name}</span>
                         <span
                           className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${meta.badgeStyle}`}
                         >
-                          {meta.label}
+                          {isFa ? FEATURE_KIND_FA[meta.kind] : meta.label}
                         </span>
                         {feat.hiddenFromPlayer && (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-violet-500/25 text-violet-200 text-[10px] border border-violet-400/40">
-                            <EyeOff className="w-2.5 h-2.5" /> DM Hidden
+                            <EyeOff className="w-2.5 h-2.5" /> {isFa ? 'مخفی DM' : 'DM Hidden'}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-zinc-400">{feat.source}</div>
+                      <div className="text-[11px] text-zinc-400">
+                        {translateShortField(feat.source, lang)}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
@@ -252,8 +265,12 @@ export function FeaturesLorePanel({
                           className="p-1.5 rounded bg-black/45 border border-violet-400/30 text-violet-200 hover:bg-violet-500/20"
                           title={
                             feat.hiddenFromPlayer
-                              ? 'Reveal this ability to the player'
-                              : 'Hide this ability from the player'
+                              ? isFa
+                                ? 'نمایش این توانایی به بازیکن'
+                                : 'Reveal this ability to the player'
+                              : isFa
+                                ? 'مخفی کردن این توانایی از بازیکن'
+                                : 'Hide this ability from the player'
                           }
                         >
                           {feat.hiddenFromPlayer ? (
@@ -281,10 +298,24 @@ export function FeaturesLorePanel({
                       </button>
                     </div>
                   </div>
-                  {feat.description && (
-                    <p className="text-xs font-lore text-zinc-300 leading-relaxed">
-                      {feat.description}
-                    </p>
+                  {shownDesc && (
+                    <div>
+                      <p className="text-xs font-lore text-zinc-300 leading-relaxed">{shownDesc}</p>
+                      {isLong && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedFeats((prev) => ({
+                              ...prev,
+                              [feat.id]: !prev[feat.id],
+                            }))
+                          }
+                          className="mt-1 text-[11px] text-amber-300 hover:text-amber-200 underline"
+                        >
+                          {isExpanded ? t('showLess') : t('showMore')}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               );
@@ -297,11 +328,32 @@ export function FeaturesLorePanel({
       <OrnateCard className="p-4 flex flex-col gap-3">
         <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
           <ScrollText className="w-4 h-4 text-emerald-300" />
-          Proficiencies, Languages, Senses &amp; Resistances
+          {t('profSensesResTitle')}
         </h3>
+
+        {isFa && (faProfText || faVisionText || faResText) && (
+          <div className="rounded-lg bg-emerald-950/25 border border-emerald-500/25 p-3 text-xs text-zinc-200 flex flex-col gap-1.5">
+            {faVisionText && (
+              <div>
+                <span className="text-emerald-300 font-semibold">{t('visionSensesLabel')}: </span>
+                <span>{faVisionText}</span>
+              </div>
+            )}
+            {faResText && (
+              <div>
+                <span className="text-amber-300 font-semibold">{t('resistancesLabel')}: </span>
+                <span>{faResText}</span>
+              </div>
+            )}
+            {faProfText && (
+              <div className="whitespace-pre-line leading-relaxed text-zinc-200">{faProfText}</div>
+            )}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <label className="flex flex-col gap-1 text-zinc-400">
-            Vision / Senses
+            {t('visionSensesLabel')}
             <input
               type="text"
               value={sheet.combat.vision ?? ''}
@@ -314,12 +366,12 @@ export function FeaturesLorePanel({
                   'Updated vision/senses',
                 )
               }
-              placeholder="e.g. Darkvision 60 ft"
+              placeholder={isFa ? 'مثلاً دید در تاریکی 60 فوت' : 'e.g. Darkvision 60 ft'}
               className="rounded-lg bg-black/45 border border-amber-500/20 px-3 py-2 text-zinc-100 focus:outline-none focus:border-amber-400"
             />
           </label>
           <label className="flex flex-col gap-1 text-zinc-400">
-            Damage Resistances &amp; Immunities
+            {t('resistancesLabel')}
             <input
               type="text"
               value={sheet.combat.resistances ?? ''}
@@ -332,13 +384,13 @@ export function FeaturesLorePanel({
                   'Updated resistances',
                 )
               }
-              placeholder="e.g. Fire"
+              placeholder={isFa ? 'مثلاً آتش' : 'e.g. Fire'}
               className="rounded-lg bg-black/45 border border-amber-500/20 px-3 py-2 text-zinc-100 focus:outline-none focus:border-amber-400"
             />
           </label>
         </div>
         <label className="flex flex-col gap-1 text-xs text-zinc-400">
-          Armor, Weapons, Tools &amp; Languages
+          {t('profTextLabel')}
           <textarea
             rows={4}
             value={sheet.proficienciesText ?? ''}
@@ -348,7 +400,11 @@ export function FeaturesLorePanel({
                 'Updated proficiencies and languages',
               )
             }
-            placeholder="Armor Proficiencies, Weapon Proficiencies, Tool Proficiencies, Languages..."
+            placeholder={
+              isFa
+                ? 'تبحر در زره، سلاح، ابزار و زبان‌ها...'
+                : 'Armor Proficiencies, Weapon Proficiencies, Tool Proficiencies, Languages...'
+            }
             className="w-full rounded-lg bg-black/45 border border-amber-500/15 p-3 text-xs font-lore text-zinc-200 focus:outline-none focus:border-amber-400"
           />
         </label>
@@ -359,7 +415,7 @@ export function FeaturesLorePanel({
         <OrnateCard className="p-4 flex flex-col gap-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
             <ScrollText className="w-4 h-4 text-amber-300" />
-            Backstory &amp; Lore
+            {t('backstoryTitle')}
           </h3>
           <textarea
             rows={6}
@@ -373,7 +429,9 @@ export function FeaturesLorePanel({
                 'Updated backstory',
               )
             }
-            placeholder="Origins, oaths, allies, and legends..."
+            placeholder={
+              isFa ? 'اصالت، سوگندها، متحدان و افسانه‌ها...' : 'Origins, oaths, allies, and legends...'
+            }
             className="w-full rounded-lg bg-black/45 border border-amber-500/15 p-3 text-sm font-lore text-zinc-200 focus:outline-none focus:border-amber-400"
           />
         </OrnateCard>
@@ -381,7 +439,7 @@ export function FeaturesLorePanel({
         <OrnateCard className="p-4 flex flex-col gap-2">
           <h3 className="font-display text-sm font-bold uppercase tracking-wider text-amber-200 flex items-center gap-2">
             <Edit3 className="w-4 h-4 text-emerald-300" />
-            Session Journal &amp; Notes
+            {t('sessionNotesTitle')}
           </h3>
           <textarea
             rows={6}
@@ -395,7 +453,11 @@ export function FeaturesLorePanel({
                 'Updated session notes',
               )
             }
-            placeholder="Track quests, NPCs met, debts owed, and loot clues..."
+            placeholder={
+              isFa
+                ? 'پیگیری ماموریت‌ها، شخصیت‌ها، سرنخ‌ها و غنایم...'
+                : 'Track quests, NPCs met, debts owed, and loot clues...'
+            }
             className="w-full rounded-lg bg-black/45 border border-amber-500/15 p-3 text-sm font-lore text-zinc-200 focus:outline-none focus:border-amber-400"
           />
         </OrnateCard>
@@ -405,17 +467,21 @@ export function FeaturesLorePanel({
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm font-bold uppercase tracking-wider text-violet-200 flex items-center gap-2">
                 <EyeOff className="w-4 h-4 text-violet-300" />
-                Secret DM Notes
+                {t('secretDmNotesTitle')}
               </h3>
               <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-violet-500/20 text-violet-200 border border-violet-400/35">
-                <Lock className="w-2.5 h-2.5" /> Hidden from players
+                <Lock className="w-2.5 h-2.5" /> {t('hiddenFromPlayers')}
               </span>
             </div>
             <textarea
               rows={6}
               value={dmNotes}
               onChange={(e) => onUpdateDmNotes(e.target.value)}
-              placeholder="Curses, secret patrons, plot twists, or hidden DM reminders..."
+              placeholder={
+                isFa
+                  ? 'نفرین‌ها، حامیان پنهان، پیچش‌های داستان یا یادداشت‌های استاد بازی...'
+                  : 'Curses, secret patrons, plot twists, or hidden DM reminders...'
+              }
               className="w-full rounded-lg bg-black/55 border border-violet-400/25 p-3 text-sm font-lore text-violet-100 focus:outline-none focus:border-violet-400"
             />
           </OrnateCard>

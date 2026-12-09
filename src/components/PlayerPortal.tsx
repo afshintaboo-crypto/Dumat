@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { callCodex, detectDeviceLabel } from '../lib/supabase';
+import { useI18n } from '../i18n/I18nContext';
 import { DumatLogo, OrnateCard } from './FantasyArt';
 
 interface PlayerEntryProps {
@@ -16,6 +17,7 @@ interface PlayerEntryProps {
 }
 
 export function PlayerEntryGate({ onRequestAccess }: PlayerEntryProps) {
+  const { t } = useI18n();
   const [playerName, setPlayerName] = useState('');
   const [deviceLabel, setDeviceLabel] = useState(() => detectDeviceLabel());
   const [roster, setRoster] = useState<Array<{ id: string; display_name: string }>>([]);
@@ -61,11 +63,10 @@ export function PlayerEntryGate({ onRequestAccess }: PlayerEntryProps) {
           <DumatLogo className="w-16 h-16 drop-shadow-[0_0_16px_rgba(212,175,55,0.28)]" />
           <div>
             <h2 className="font-display text-2xl font-bold text-amber-100 tracking-wide">
-              Enter the Codex of Dumat
+              {t('enterCodex')}
             </h2>
             <p className="font-lore text-base text-zinc-300 mt-1">
-              No email or password needed. Enter your player name once, and your Dungeon Master
-              will approve this device.
+              {t('enterCodexSub')}
             </p>
           </div>
         </div>
@@ -74,7 +75,7 @@ export function PlayerEntryGate({ onRequestAccess }: PlayerEntryProps) {
           {roster.length > 0 && (
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-amber-200/90">
-                Authorized Campaign Players ({roster.length})
+                {t('authorizedPlayers', { count: roster.length })}
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {roster.map((p) => {
@@ -103,30 +104,30 @@ export function PlayerEntryGate({ onRequestAccess }: PlayerEntryProps) {
           )}
 
           <label className="flex flex-col gap-1.5 text-xs font-medium text-amber-200/90">
-            Your Player Name
+            {t('yourPlayerName')}
             <div className="relative">
-              <Users className="w-4 h-4 text-amber-300/70 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Users className="w-4 h-4 text-amber-300/70 absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 required
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
-                placeholder="Select above or type your player name..."
-                className="w-full rounded-lg bg-black/60 border border-amber-500/30 pl-9 pr-3 py-2.5 text-base sm:text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+                placeholder={t('playerNamePlaceholder')}
+                className="w-full rounded-lg bg-black/60 border border-amber-500/30 ps-9 pe-3 py-2.5 text-base sm:text-sm text-amber-100 focus:outline-none focus:border-amber-400"
               />
             </div>
           </label>
 
           <label className="flex flex-col gap-1.5 text-xs font-medium text-zinc-400">
-            Device Name (shown to the DM for approval)
+            {t('deviceNameLabel')}
             <div className="relative">
-              <Smartphone className="w-4 h-4 text-emerald-300/70 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Smartphone className="w-4 h-4 text-emerald-300/70 absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={deviceLabel}
                 onChange={(e) => setDeviceLabel(e.target.value)}
-                placeholder="e.g. Alex's iPhone"
-                className="w-full rounded-lg bg-black/50 border border-zinc-700 pl-9 pr-3 py-2 text-sm text-zinc-200 focus:outline-none focus:border-amber-400"
+                placeholder={t('deviceNamePlaceholder')}
+                className="w-full rounded-lg bg-black/50 border border-zinc-700 ps-9 pe-3 py-2 text-base sm:text-sm text-zinc-200 focus:outline-none focus:border-amber-400"
               />
             </div>
           </label>
@@ -144,7 +145,7 @@ export function PlayerEntryGate({ onRequestAccess }: PlayerEntryProps) {
             className="mt-1 py-3 px-4 rounded-lg bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-400 text-black font-display font-bold text-sm tracking-wider uppercase flex items-center justify-center gap-2 shadow-lg transition disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4" />
-            {submitting ? 'Sending Request...' : 'Request Table Access'}
+            {submitting ? t('sendingRequest') : t('requestAccess')}
           </button>
         </form>
       </OrnateCard>
@@ -167,6 +168,7 @@ export function PlayerPendingCard({
   onRefresh,
   onResetDevice,
 }: PendingApprovalProps) {
+  const { t } = useI18n();
   const [refreshing, setRefreshing] = useState(false);
 
   return (
@@ -184,12 +186,12 @@ export function PlayerPendingCard({
 
         <div>
           <h2 className="font-display text-2xl font-bold text-amber-100">
-            {status === 'revoked' ? 'Device Access Revoked' : `Awaiting DM Approval, ${playerName}`}
+            {status === 'revoked'
+              ? t('deviceRevokedTitle')
+              : t('awaitingApprovalTitle', { name: playerName })}
           </h2>
           <p className="font-lore text-base text-zinc-300 mt-1">
-            {status === 'revoked'
-              ? 'This device is no longer authorized. Ask your Dungeon Master or register again.'
-              : 'Your Dungeon Master sees your request live. Read them this code if asked:'}
+            {status === 'revoked' ? t('deviceRevokedDesc') : t('awaitingApprovalDesc')}
           </p>
         </div>
 
@@ -214,7 +216,7 @@ export function PlayerPendingCard({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/50 text-emerald-200 text-xs font-semibold transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Check Status
+            {t('checkStatus')}
           </button>
 
           <button
@@ -223,7 +225,7 @@ export function PlayerPendingCard({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-black/45 border border-zinc-700 text-zinc-300 hover:text-amber-200 text-xs transition"
           >
             <UserCheck className="w-3.5 h-3.5" />
-            Switch Player / Reset Device
+            {t('resetDevice')}
           </button>
         </div>
       </OrnateCard>

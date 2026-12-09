@@ -37,6 +37,14 @@ import type {
 } from '../../types/codex';
 import { OrnateCard } from '../FantasyArt';
 import { SummonEditorPanel } from './SummonEditorPanel';
+import {
+  ABILITY_FA,
+  translateCondition,
+  translateDamageType,
+  translateShortField,
+  translateSkillKey,
+} from '../../i18n/dndTerms';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface SummonsPanelProps {
   sheet: CharacterSheet;
@@ -51,26 +59,20 @@ interface SummonsPanelProps {
   onRollExpression: (expression: string, label: string) => Promise<void>;
 }
 
-function formatActionLabel(value: string | null | undefined): string {
-  if (!value) return 'Unspecified';
+function formatActionLabel(value: string | null | undefined, isFa = false): string {
+  if (!value) return isFa ? 'نامشخص' : 'Unspecified';
   switch (value) {
     case 'bonus_action':
-      return 'Bonus Action';
+      return isFa ? 'کنش فرعی' : 'Bonus Action';
     case 'action':
-      return 'Action';
+      return isFa ? 'کنش' : 'Action';
     case 'reaction':
-      return 'Reaction';
+      return isFa ? 'واکنش' : 'Reaction';
     case 'free':
-      return 'Free Action';
+      return isFa ? 'کنش رایگان' : 'Free Action';
     default:
-      return value;
+      return translateShortField(value, isFa ? 'fa' : 'en');
   }
-}
-
-function formatSkillName(key: string): string {
-  return key
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 export function SummonsPanel({
@@ -81,6 +83,7 @@ export function SummonsPanel({
   onRollD20,
   onRollExpression,
 }: SummonsPanelProps) {
+  const { lang, isFa, t, trEntry } = useI18n();
   const summons = sheet.summons ?? [];
   const rules = sheet.summonControlRules ?? createDefaultSummonControlRules();
 
@@ -227,6 +230,9 @@ export function SummonsPanel({
           {items.map((item: SummonActionEntry) => {
             const hasRecharge = Boolean(item.recharge);
             const available = item.rechargeAvailable !== false;
+            const trItem = trEntry(sheet.fa, `sum:${item.id}`, item.name, item.text);
+            const sumName = trEntry(sheet.fa, `sum:${summon.id}:meta`, summon.name).name;
+            const dmgTypeFa = translateDamageType(item.damageType ?? '', lang);
             return (
               <div
                 key={item.id}
@@ -234,20 +240,31 @@ export function SummonsPanel({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-sm text-amber-100">{item.name}</span>
+                    <span className="font-semibold text-sm text-amber-100">{trItem.name}</span>
                     <span className={`px-1.5 py-0.5 rounded text-[10px] uppercase border ${badgeColor}`}>
                       {group === 'actions'
-                        ? 'Action'
+                        ? isFa
+                          ? 'کنش'
+                          : 'Action'
                         : group === 'bonusActions'
-                          ? 'Bonus Action'
-                          : 'Reaction'}
+                          ? isFa
+                            ? 'کنش فرعی'
+                            : 'Bonus Action'
+                          : isFa
+                            ? 'واکنش'
+                            : 'Reaction'}
                     </span>
                     {item.transcriptionConfidence === 'low' && (
                       <span
                         className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px]"
-                        title="Reconstructed from distorted scan; DM editable"
+                        title={
+                          isFa
+                            ? 'بازنویسی‌شده از تصویر اسکن؛ قابل ویرایش توسط DM'
+                            : 'Reconstructed from distorted scan; DM editable'
+                        }
                       >
-                        <AlertTriangle className="w-3 h-3" /> Verified Text
+                        <AlertTriangle className="w-3 h-3" />{' '}
+                        {isFa ? 'متن بازبینی‌شده' : 'Verified Text'}
                       </span>
                     )}
                     {hasRecharge && (
@@ -271,7 +288,8 @@ export function SummonsPanel({
                             : 'bg-zinc-900 border-zinc-700 text-zinc-400'
                         }`}
                       >
-                        Recharge {item.recharge}: {available ? 'Ready' : 'Expended'}
+                        {isFa ? `بازشارژ ${item.recharge}` : `Recharge ${item.recharge}`}:{' '}
+                        {available ? t('ready') : t('expended')}
                       </button>
                     )}
                   </div>
@@ -281,11 +299,12 @@ export function SummonsPanel({
                       <button
                         type="button"
                         onClick={() =>
-                          void onRollD20(`${summon.name}: ${item.name} Attack`, item.attackBonus!)
+                          void onRollD20(`${sumName}: ${trItem.name}`, item.attackBonus!)
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-mono-num font-bold transition"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-100 text-xs font-bold transition"
                       >
-                        <Dices className="w-3.5 h-3.5" /> Hit {formatSigned(item.attackBonus)}
+                        <Dices className="w-3.5 h-3.5" /> {t('hitBtn')}{' '}
+                        <span className="font-mono-num">{formatSigned(item.attackBonus)}</span>
                       </button>
                     )}
                     {item.damageFormula && (
@@ -294,13 +313,14 @@ export function SummonsPanel({
                         onClick={() =>
                           void onRollExpression(
                             item.damageFormula!,
-                            `${summon.name}: ${item.name}${item.damageType ? ` (${item.damageType})` : ''}`,
+                            `${sumName}: ${trItem.name}${dmgTypeFa ? ` (${dmgTypeFa})` : ''}`,
                           )
                         }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 text-xs font-mono-num font-bold transition"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 text-xs font-bold transition"
                       >
-                        <Flame className="w-3.5 h-3.5" /> {item.damageFormula}
-                        {item.damageType ? ` ${item.damageType}` : ''}
+                        <Flame className="w-3.5 h-3.5" />{' '}
+                        <span className="font-mono-num">{item.damageFormula}</span>
+                        {dmgTypeFa ? ` ${dmgTypeFa}` : ''}
                       </button>
                     )}
                     {hasRecharge && (
@@ -311,19 +331,19 @@ export function SummonsPanel({
                             summon,
                             group,
                             item.id,
-                            item.name,
+                            trItem.name,
                             item.recharge || '5-6',
                           )
                         }
                         className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/35 border border-violet-400/45 text-violet-100 text-[11px] font-semibold transition"
-                        title="Roll 1d6 to attempt recharge"
+                        title={isFa ? 'تاس 1d6 برای بازشارژ' : 'Roll 1d6 to attempt recharge'}
                       >
-                        <RefreshCw className="w-3 h-3" /> Roll 1d6
+                        <RefreshCw className="w-3 h-3" /> {t('rollDie', { die: '1d6' })}
                       </button>
                     )}
                   </div>
                 </div>
-                <p className="text-xs text-zinc-300 leading-relaxed">{item.text}</p>
+                <p className="text-xs text-zinc-300 leading-relaxed">{trItem.desc}</p>
               </div>
             );
           })}
@@ -340,14 +360,18 @@ export function SummonsPanel({
           <div>
             <h3 className="font-display text-base font-bold uppercase tracking-wider text-violet-200 flex items-center gap-2">
               <Skull className="w-4 h-4 text-violet-300" />
-              Undead Summons &amp; Command ({activeSummons.length} Active / {summons.length} Total)
+              {t('summonsHeader', { active: activeSummons.length, total: summons.length })}
             </h3>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Summon cost: <strong className="text-amber-200">{formatActionLabel(rules.summonAction)}</strong> •
-              Command cost: <strong className="text-amber-200">{formatActionLabel(rules.commandAction)}</strong> •
-              Limit:{' '}
+              {t('summonCostLabel')}{' '}
+              <strong className="text-amber-200">{formatActionLabel(rules.summonAction, isFa)}</strong>{' '}
+              • {t('commandCostLabel')}{' '}
+              <strong className="text-amber-200">{formatActionLabel(rules.commandAction, isFa)}</strong>{' '}
+              • {t('limitLabel')}{' '}
               <strong className="text-emerald-200">
-                {rules.simultaneousLimit ? `${activeSummons.length} / ${rules.simultaneousLimit}` : 'Unspecified (DM Configurable)'}
+                {rules.simultaneousLimit
+                  ? `${activeSummons.length} / ${rules.simultaneousLimit}`
+                  : t('unspecifiedDm')}
               </strong>
             </p>
           </div>
@@ -364,7 +388,7 @@ export function SummonsPanel({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 text-violet-100 text-xs font-semibold transition"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  Edit Summoning Rules
+                  {t('editSummoningRules')}
                 </button>
                 <button
                   type="button"
@@ -372,7 +396,7 @@ export function SummonsPanel({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/45 text-emerald-200 text-xs font-semibold transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Add Summon
+                  {t('addSummon')}
                 </button>
               </>
             )}
@@ -382,27 +406,53 @@ export function SummonsPanel({
         {/* Configured Rules Summary */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs mb-3">
           <div className="rounded-lg bg-black/45 border border-violet-400/20 px-2.5 py-2">
-            <div className="text-[10px] uppercase text-zinc-500">Simultaneous Limit</div>
+            <div className="text-[10px] uppercase text-zinc-500">{t('simultaneousLimit')}</div>
             <div className="text-zinc-200 font-semibold">
-              {rules.simultaneousLimit ? `${rules.simultaneousLimit} active` : 'Unspecified'}
+              {rules.simultaneousLimit
+                ? `${rules.simultaneousLimit} ${t('activeBadge')}`
+                : isFa
+                  ? 'نامشخص'
+                  : 'Unspecified'}
             </div>
           </div>
           <div className="rounded-lg bg-black/45 border border-violet-400/20 px-2.5 py-2">
-            <div className="text-[10px] uppercase text-zinc-500">Duration</div>
-            <div className="text-zinc-200 font-semibold">{rules.duration || 'Unspecified'}</div>
-          </div>
-          <div className="rounded-lg bg-black/45 border border-violet-400/20 px-2.5 py-2">
-            <div className="text-[10px] uppercase text-zinc-500">Resource Cost</div>
-            <div className="text-zinc-200 font-semibold">{rules.cost || 'Unspecified'}</div>
-          </div>
-          <div className="rounded-lg bg-black/45 border border-violet-400/20 px-2.5 py-2">
-            <div className="text-[10px] uppercase text-zinc-500">Initiative Rule</div>
-            <div className="text-zinc-200 font-semibold">{rules.initiativeRule || 'Unspecified'}</div>
-          </div>
-          <div className="rounded-lg bg-black/45 border border-violet-400/20 px-2.5 py-2">
-            <div className="text-[10px] uppercase text-zinc-500">Dismissal Rule</div>
+            <div className="text-[10px] uppercase text-zinc-500">{t('durationLabel')}</div>
             <div className="text-zinc-200 font-semibold">
-              {rules.dismissalAction ? formatActionLabel(rules.dismissalAction) : 'Unspecified'}
+              {rules.duration
+                ? translateShortField(rules.duration, lang)
+                : isFa
+                  ? 'نامشخص'
+                  : 'Unspecified'}
+            </div>
+          </div>
+          <div className="rounded-lg bg-black/45 border border-violet-400/20 px-2.5 py-2">
+            <div className="text-[10px] uppercase text-zinc-500">{t('resourceCostLabel')}</div>
+            <div className="text-zinc-200 font-semibold">
+              {rules.cost
+                ? translateShortField(rules.cost, lang)
+                : isFa
+                  ? 'نامشخص'
+                  : 'Unspecified'}
+            </div>
+          </div>
+          <div className="rounded-lg bg-black/45 border border-violet-400/20 px-2.5 py-2">
+            <div className="text-[10px] uppercase text-zinc-500">{t('initiativeRuleLabel')}</div>
+            <div className="text-zinc-200 font-semibold">
+              {rules.initiativeRule
+                ? translateShortField(rules.initiativeRule, lang)
+                : isFa
+                  ? 'نامشخص'
+                  : 'Unspecified'}
+            </div>
+          </div>
+          <div className="rounded-lg bg-black/45 border border-violet-400/20 px-2.5 py-2">
+            <div className="text-[10px] uppercase text-zinc-500">{t('dismissalRuleLabel')}</div>
+            <div className="text-zinc-200 font-semibold">
+              {rules.dismissalAction
+                ? formatActionLabel(rules.dismissalAction, isFa)
+                : isFa
+                  ? 'نامشخص'
+                  : 'Unspecified'}
             </div>
           </div>
         </div>
@@ -578,7 +628,7 @@ export function SummonsPanel({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="font-semibold text-xs text-amber-100 truncate">
-                        {s.name}
+                        {trEntry(sheet.fa, `sum:${s.id}:meta`, s.name).name}
                       </span>
                       <span
                         className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 ${
@@ -587,10 +637,10 @@ export function SummonsPanel({
                             : 'bg-zinc-800 text-zinc-400'
                         }`}
                       >
-                        {s.summoning.active ? 'Active' : 'Dormant'}
+                        {s.summoning.active ? t('activeBadge') : t('dormantBadge')}
                       </span>
                     </div>
-                    <div className="text-[10px] text-zinc-400 truncate">
+                    <div className="text-[10px] text-zinc-400 truncate font-mono-num">
                       AC {s.ac} • HP {s.hpCurrent}/{s.hpMax}
                       {s.hpTemp > 0 ? ` (+${s.hpTemp})` : ''}
                     </div>
@@ -667,7 +717,7 @@ export function SummonsPanel({
                             </div>
                           )}
 
-                          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                          <div className="absolute top-2.5 start-2.5 flex items-center gap-1.5">
                             <span
                               className={`px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider backdrop-blur-md border ${
                                 selectedSummon.summoning.active
@@ -675,7 +725,9 @@ export function SummonsPanel({
                                   : 'bg-black/75 border-zinc-600 text-zinc-300'
                               }`}
                             >
-                              {selectedSummon.summoning.active ? 'Summoned & Active' : 'Dormant'}
+                              {selectedSummon.summoning.active
+                                ? t('summonedActive')
+                                : t('dormantBadge')}
                             </span>
                           </div>
                         </div>
@@ -698,7 +750,7 @@ export function SummonsPanel({
                                     : 'text-zinc-400 hover:text-zinc-200'
                                 }`}
                               >
-                                Undead Form
+                                {t('undeadForm')}
                               </button>
                               <button
                                 type="button"
@@ -715,12 +767,12 @@ export function SummonsPanel({
                                     : 'text-zinc-400 hover:text-zinc-200'
                                 }`}
                               >
-                                Living Form
+                                {t('livingForm')}
                               </button>
                             </div>
                           ) : (
                             <span className="text-[11px] text-zinc-400">
-                              Combined sheet artwork
+                              {t('combinedSheetArtwork')}
                             </span>
                           )}
 
@@ -729,13 +781,13 @@ export function SummonsPanel({
                               type="button"
                               onClick={() =>
                                 setLightboxImage({
-                                  title: `${selectedSummon.name} — Original Sheet`,
+                                  title: `${trEntry(sheet.fa, `sum:${selectedSummon.id}:meta`, selectedSummon.name).name} — ${t('statCardBtn')}`,
                                   url: statCardUrl,
                                 })
                               }
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-black/50 hover:bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs font-semibold transition"
                             >
-                              <Eye className="w-3.5 h-3.5" /> Stat Card
+                              <Eye className="w-3.5 h-3.5" /> {t('statCardBtn')}
                             </button>
                           )}
                         </div>
@@ -750,7 +802,7 @@ export function SummonsPanel({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="font-display text-2xl font-bold text-amber-100">
-                          {selectedSummon.name}
+                          {trEntry(sheet.fa, `sum:${selectedSummon.id}:meta`, selectedSummon.name).name}
                         </h3>
                         {selectedSummon.challengeRating && (
                           <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-mono-num">
@@ -764,7 +816,9 @@ export function SummonsPanel({
                         )}
                       </div>
                       <p className="font-lore text-sm text-zinc-300 mt-0.5">
-                        {selectedSummon.size} {selectedSummon.creatureType}, {selectedSummon.alignment}
+                        {translateShortField(selectedSummon.size, lang)}{' '}
+                        {translateShortField(selectedSummon.creatureType, lang)},{' '}
+                        {translateShortField(selectedSummon.alignment, lang)}
                       </p>
                     </div>
 
@@ -775,7 +829,9 @@ export function SummonsPanel({
                         disabled={!selectedSummon.summoning.active && limitReached}
                         title={
                           !selectedSummon.summoning.active && limitReached
-                            ? `Simultaneous limit (${rules.simultaneousLimit}) reached. Dismiss a summon first.`
+                            ? isFa
+                              ? `حد همزمان (${rules.simultaneousLimit}) پر شده است.`
+                              : `Simultaneous limit (${rules.simultaneousLimit}) reached. Dismiss a summon first.`
                             : ''
                         }
                         className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold border transition ${
@@ -789,12 +845,22 @@ export function SummonsPanel({
                         {selectedSummon.summoning.active ? (
                           <>
                             <X className="w-3.5 h-3.5" />
-                            Dismiss ({formatActionLabel(rules.dismissalAction || selectedSummon.summoning.dismissalAction || 'Unspecified')})
+                            {t('dismissActionBtn', {
+                              action: formatActionLabel(
+                                rules.dismissalAction || selectedSummon.summoning.dismissalAction,
+                                isFa,
+                              ),
+                            })}
                           </>
                         ) : (
                           <>
                             <Sparkles className="w-3.5 h-3.5" />
-                            Summon ({formatActionLabel(selectedSummon.summoning.summonAction || rules.summonAction)})
+                            {t('summonActionBtn', {
+                              action: formatActionLabel(
+                                selectedSummon.summoning.summonAction || rules.summonAction,
+                                isFa,
+                              ),
+                            })}
                           </>
                         )}
                       </button>
@@ -805,7 +871,7 @@ export function SummonsPanel({
                           onClick={() => setEditingSummonId(selectedSummon.id)}
                           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-violet-600/25 hover:bg-violet-600/40 border border-violet-400/45 text-violet-100 text-xs font-semibold transition"
                         >
-                          <Edit3 className="w-3.5 h-3.5" /> DM Edit Sheet
+                          <Edit3 className="w-3.5 h-3.5" /> {t('dmEditSheet')}
                         </button>
                       )}
                     </div>
@@ -815,20 +881,21 @@ export function SummonsPanel({
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div className="sm:col-span-3 rounded-xl bg-black/45 border border-amber-500/25 p-3 flex flex-col justify-between">
                       <span className="text-[11px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-                        <Shield className="w-3.5 h-3.5 text-amber-300" /> Armor Class
+                        <Shield className="w-3.5 h-3.5 text-amber-300" /> {t('armorClass')}
                       </span>
                       <div className="font-mono-num text-3xl font-bold text-amber-100 my-1">
                         {selectedSummon.ac}
                       </div>
                       <span className="text-[11px] text-zinc-400 leading-tight">
-                        {selectedSummon.acLabel}
+                        {translateShortField(selectedSummon.acLabel, lang)}
                       </span>
                     </div>
 
                     <div className="sm:col-span-6 rounded-xl bg-black/45 border border-emerald-500/25 p-3 flex flex-col gap-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] uppercase tracking-wider text-emerald-300 flex items-center gap-1">
-                          <HeartPulse className="w-3.5 h-3.5" /> Hit Points ({selectedSummon.hitDice})
+                          <HeartPulse className="w-3.5 h-3.5" /> {t('hitPoints')} (
+                          <span className="font-mono-num">{selectedSummon.hitDice}</span>)
                         </span>
                         <div className="flex items-center gap-2">
                           <span className="font-mono-num text-lg font-bold text-amber-100">
@@ -844,7 +911,7 @@ export function SummonsPanel({
                               )
                             }
                             className="p-1 rounded bg-zinc-900 border border-zinc-700 text-zinc-400 hover:text-emerald-300"
-                            title="Restore to Max HP"
+                            title={isFa ? 'بازیابی کامل جان' : 'Restore to Max HP'}
                           >
                             <RotateCcw className="w-3 h-3" />
                           </button>
@@ -857,7 +924,10 @@ export function SummonsPanel({
                           style={{
                             width: `${Math.max(
                               0,
-                              Math.min(100, Math.round((selectedSummon.hpCurrent / selectedSummon.hpMax) * 100)),
+                              Math.min(
+                                100,
+                                Math.round((selectedSummon.hpCurrent / selectedSummon.hpMax) * 100),
+                              ),
                             )}%`,
                           }}
                         />
@@ -876,7 +946,10 @@ export function SummonsPanel({
                         <button
                           type="button"
                           onClick={() => {
-                            const amt = Math.max(1, Math.trunc(Number(hpInputs[selectedSummon.id] ?? '5') || 0));
+                            const amt = Math.max(
+                              1,
+                              Math.trunc(Number(hpInputs[selectedSummon.id] ?? '5') || 0),
+                            );
                             updateSummon(
                               selectedSummon.id,
                               (s) => applyDamageOrHealToSummon(s, 'damage', amt),
@@ -885,12 +958,15 @@ export function SummonsPanel({
                           }}
                           className="px-2.5 py-1 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/45 text-rose-200 font-semibold"
                         >
-                          Damage
+                          {t('dmgBtn')}
                         </button>
                         <button
                           type="button"
                           onClick={() => {
-                            const amt = Math.max(1, Math.trunc(Number(hpInputs[selectedSummon.id] ?? '5') || 0));
+                            const amt = Math.max(
+                              1,
+                              Math.trunc(Number(hpInputs[selectedSummon.id] ?? '5') || 0),
+                            );
                             updateSummon(
                               selectedSummon.id,
                               (s) => applyDamageOrHealToSummon(s, 'heal', amt),
@@ -899,10 +975,10 @@ export function SummonsPanel({
                           }}
                           className="px-2.5 py-1 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/45 text-emerald-200 font-semibold"
                         >
-                          Heal
+                          {t('healBtn')}
                         </button>
-                        <label className="ml-auto flex items-center gap-1 text-[11px] text-cyan-200">
-                          Temp
+                        <label className="ms-auto flex items-center gap-1 text-[11px] text-cyan-200">
+                          {t('tempHp')}
                           <input
                             type="number"
                             min={0}
@@ -926,28 +1002,42 @@ export function SummonsPanel({
 
                     <div className="sm:col-span-3 rounded-xl bg-black/45 border border-amber-500/25 p-3 flex flex-col justify-between">
                       <span className="text-[11px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-                        <Wind className="w-3.5 h-3.5 text-cyan-300" /> Speeds &amp; Senses
+                        <Wind className="w-3.5 h-3.5 text-cyan-300" /> {t('speedsSenses')}
                       </span>
-                      <div className="text-xs text-amber-100 font-mono-num space-y-0.5 my-1">
-                        <div>Walk: {selectedSummon.speeds.walk} ft</div>
+                      <div className="text-xs text-amber-100 space-y-0.5 my-1">
+                        <div>
+                          {isFa ? 'پیاده:' : 'Walk:'}{' '}
+                          <span className="font-mono-num">{selectedSummon.speeds.walk}</span>{' '}
+                          {isFa ? 'فوت' : 'ft'}
+                        </div>
                         {selectedSummon.speeds.fly > 0 && (
                           <div>
-                            Fly: {selectedSummon.speeds.fly} ft
-                            {selectedSummon.speeds.hover ? ' (hover)' : ''}
+                            {isFa ? 'پرواز:' : 'Fly:'}{' '}
+                            <span className="font-mono-num">{selectedSummon.speeds.fly}</span>{' '}
+                            {isFa ? 'فوت' : 'ft'}
+                            {selectedSummon.speeds.hover ? (isFa ? ' (معلق)' : ' (hover)') : ''}
                           </div>
                         )}
                         {selectedSummon.speeds.climb > 0 && (
-                          <div>Climb: {selectedSummon.speeds.climb} ft</div>
+                          <div>
+                            {isFa ? 'صعود:' : 'Climb:'}{' '}
+                            <span className="font-mono-num">{selectedSummon.speeds.climb}</span>{' '}
+                            {isFa ? 'فوت' : 'ft'}
+                          </div>
                         )}
                         {selectedSummon.speeds.swim > 0 && (
-                          <div>Swim: {selectedSummon.speeds.swim} ft</div>
+                          <div>
+                            {isFa ? 'شنا:' : 'Swim:'}{' '}
+                            <span className="font-mono-num">{selectedSummon.speeds.swim}</span>{' '}
+                            {isFa ? 'فوت' : 'ft'}
+                          </div>
                         )}
                       </div>
                       <span className="text-[10px] text-zinc-400">
                         {selectedSummon.senses.darkvisionFt
-                          ? `Darkvision ${selectedSummon.senses.darkvisionFt} ft • `
+                          ? `${isFa ? 'دید در تاریکی' : 'Darkvision'} ${selectedSummon.senses.darkvisionFt} ${isFa ? 'فوت' : 'ft'} • `
                           : ''}
-                        PP {selectedSummon.senses.passivePerception ?? 10}
+                        {isFa ? 'ادراک' : 'PP'} {selectedSummon.senses.passivePerception ?? 10}
                       </span>
                     </div>
                   </div>
@@ -957,36 +1047,48 @@ export function SummonsPanel({
                     {ABILITY_DEFINITIONS.map((ab) => {
                       const stat = selectedSummon.abilities[ab.key];
                       const saveVal = selectedSummon.savingThrows[ab.key];
+                      const abShort = isFa ? ABILITY_FA[ab.key].short : ab.short;
+                      const abLabel = isFa ? ABILITY_FA[ab.key].label : ab.label;
+                      const sumName = trEntry(
+                        sheet.fa,
+                        `sum:${selectedSummon.id}:meta`,
+                        selectedSummon.name,
+                      ).name;
                       return (
                         <div
                           key={ab.key}
                           className="rounded-xl bg-black/45 border border-amber-500/20 p-2 text-center flex flex-col gap-1"
                         >
                           <span className="text-[10px] font-display font-bold uppercase text-amber-200">
-                            {ab.short}
+                            {abShort}
                           </span>
                           <button
                             type="button"
                             onClick={() =>
-                              void onRollD20(`${selectedSummon.name}: ${ab.label} Check`, stat.modifier)
+                              void onRollD20(`${sumName}: ${abLabel}`, stat.modifier)
                             }
                             className="font-mono-num text-lg font-bold text-amber-100 hover:text-amber-300 transition"
-                            title={`Roll ${ab.label} check`}
+                            title={isFa ? `تاس ${abLabel}` : `Roll ${ab.label} check`}
                           >
                             {formatSigned(stat.modifier)}
                           </button>
-                          <span className="text-[10px] font-mono-num text-zinc-400">
-                            Score {stat.score}
+                          <span className="text-[10px] text-zinc-400">
+                            {t('scoreLabel')}{' '}
+                            <span className="font-mono-num">{stat.score}</span>
                           </span>
                           {saveVal !== undefined && (
                             <button
                               type="button"
                               onClick={() =>
-                                void onRollD20(`${selectedSummon.name}: ${ab.short} Save`, saveVal)
+                                void onRollD20(
+                                  `${sumName}: ${isFa ? `نجات ${abShort}` : `${ab.short} Save`}`,
+                                  saveVal,
+                                )
                               }
-                              className="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-[10px] font-mono-num font-semibold"
+                              className="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-[10px] font-semibold"
                             >
-                              Save {formatSigned(saveVal)}
+                              {isFa ? 'نجات' : 'Save'}{' '}
+                              <span className="font-mono-num">{formatSigned(saveVal)}</span>
                             </button>
                           )}
                         </div>
@@ -996,27 +1098,33 @@ export function SummonsPanel({
 
                   {/* Skills & Languages */}
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {Object.entries(selectedSummon.skills).map(([skillKey, bonus]) => (
-                      <button
-                        key={skillKey}
-                        type="button"
-                        onClick={() =>
-                          void onRollD20(
-                            `${selectedSummon.name}: ${formatSkillName(skillKey)}`,
-                            bonus,
-                          )
-                        }
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 hover:bg-amber-500/15 border border-amber-500/25 text-xs text-zinc-200 transition"
-                      >
-                        <span>{formatSkillName(skillKey)}</span>
-                        <span className="font-mono-num font-bold text-amber-200">
-                          {formatSigned(bonus)}
-                        </span>
-                      </button>
-                    ))}
+                    {Object.entries(selectedSummon.skills).map(([skillKey, bonus]) => {
+                      const skLabel = translateSkillKey(skillKey, lang);
+                      const sumName = trEntry(
+                        sheet.fa,
+                        `sum:${selectedSummon.id}:meta`,
+                        selectedSummon.name,
+                      ).name;
+                      return (
+                        <button
+                          key={skillKey}
+                          type="button"
+                          onClick={() => void onRollD20(`${sumName}: ${skLabel}`, bonus)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/50 hover:bg-amber-500/15 border border-amber-500/25 text-xs text-zinc-200 transition"
+                        >
+                          <span>{skLabel}</span>
+                          <span className="font-mono-num font-bold text-amber-200">
+                            {formatSigned(bonus)}
+                          </span>
+                        </button>
+                      );
+                    })}
                     {selectedSummon.languages.length > 0 && (
-                      <span className="text-[11px] text-zinc-400 ml-1">
-                        Languages: {selectedSummon.languages.join(', ')}
+                      <span className="text-[11px] text-zinc-400 ms-1">
+                        {t('languagesColon')}{' '}
+                        {selectedSummon.languages
+                          .map((l) => translateShortField(l, lang))
+                          .join('، ')}
                       </span>
                     )}
                   </div>
@@ -1029,25 +1137,34 @@ export function SummonsPanel({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                       {selectedSummon.damageVulnerabilities.length > 0 && (
                         <div className="rounded-lg bg-rose-950/30 border border-rose-500/30 px-2.5 py-1.5 text-rose-200">
-                          <strong>Vulnerabilities:</strong>{' '}
-                          {selectedSummon.damageVulnerabilities.join(', ')}
+                          <strong>{t('vulnerabilities')}</strong>{' '}
+                          {selectedSummon.damageVulnerabilities
+                            .map((d) => translateShortField(d, lang))
+                            .join(', ')}
                         </div>
                       )}
                       {selectedSummon.damageResistances.length > 0 && (
                         <div className="rounded-lg bg-amber-950/30 border border-amber-500/30 px-2.5 py-1.5 text-amber-200">
-                          <strong>Resistances:</strong> {selectedSummon.damageResistances.join(', ')}
+                          <strong>{t('resistancesColon')}</strong>{' '}
+                          {selectedSummon.damageResistances
+                            .map((d) => translateShortField(d, lang))
+                            .join(', ')}
                         </div>
                       )}
                       {selectedSummon.damageImmunities.length > 0 && (
                         <div className="rounded-lg bg-emerald-950/30 border border-emerald-500/30 px-2.5 py-1.5 text-emerald-200">
-                          <strong>Damage Immunities:</strong>{' '}
-                          {selectedSummon.damageImmunities.join(', ')}
+                          <strong>{t('damageImmunities')}</strong>{' '}
+                          {selectedSummon.damageImmunities
+                            .map((d) => translateShortField(d, lang))
+                            .join(', ')}
                         </div>
                       )}
                       {selectedSummon.conditionImmunities.length > 0 && (
                         <div className="rounded-lg bg-violet-950/30 border border-violet-500/30 px-2.5 py-1.5 text-violet-200">
-                          <strong>Condition Immunities:</strong>{' '}
-                          {selectedSummon.conditionImmunities.join(', ')}
+                          <strong>{t('conditionImmunities')}</strong>{' '}
+                          {selectedSummon.conditionImmunities
+                            .map((c) => translateCondition(c, lang))
+                            .join(', ')}
                         </div>
                       )}
                     </div>
@@ -1057,7 +1174,7 @@ export function SummonsPanel({
                   <div className="rounded-xl bg-black/40 border border-amber-500/15 p-3 flex flex-col gap-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-display font-bold uppercase tracking-wider text-amber-200">
-                        Active Conditions ({selectedSummon.conditions.length})
+                        {t('activeConditions', { count: selectedSummon.conditions.length })}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <input
@@ -1069,7 +1186,7 @@ export function SummonsPanel({
                               [selectedSummon.id]: e.target.value,
                             })
                           }
-                          placeholder="Custom condition..."
+                          placeholder={t('customConditionPlaceholder')}
                           className="rounded bg-black/60 border border-zinc-700 px-2 py-1 text-xs text-zinc-200 w-36"
                         />
                         <button
@@ -1091,7 +1208,7 @@ export function SummonsPanel({
                           }}
                           className="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs"
                         >
-                          Add
+                          {t('add')}
                         </button>
                       </div>
                     </div>
@@ -1120,12 +1237,17 @@ export function SummonsPanel({
                                 : 'bg-black/40 border-zinc-800 text-zinc-400 hover:text-zinc-200'
                             }`}
                           >
-                            {cond}
+                            {translateCondition(cond, lang)}
                           </button>
                         );
                       })}
                       {selectedSummon.conditions
-                        .filter((c) => !STANDARD_CONDITIONS.includes(c as (typeof STANDARD_CONDITIONS)[number]))
+                        .filter(
+                          (c) =>
+                            !STANDARD_CONDITIONS.includes(
+                              c as (typeof STANDARD_CONDITIONS)[number],
+                            ),
+                        )
                         .map((cond) => (
                           <button
                             key={cond}
@@ -1156,21 +1278,25 @@ export function SummonsPanel({
                 <div className="lg:col-span-5 flex flex-col gap-2">
                   <h5 className="font-display text-xs font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                    Traits ({selectedSummon.traits.length})
+                    {t('traitsTitle', { count: selectedSummon.traits.length })}
                   </h5>
                   {selectedSummon.traits.map((tr) => {
                     const hasRecharge = Boolean(tr.recharge);
                     const available = tr.rechargeAvailable !== false;
+                    const trTrait = trEntry(sheet.fa, `sum:${tr.id}`, tr.name, tr.text);
                     return (
                       <div
                         key={tr.id}
                         className="rounded-xl bg-black/45 border border-amber-500/15 p-3 flex flex-col gap-1.5"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span className="font-semibold text-xs text-amber-100">{tr.name}</span>
+                          <span className="font-semibold text-xs text-amber-100">
+                            {trTrait.name}
+                          </span>
                           {tr.transcriptionConfidence === 'low' && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[10px]">
-                              <AlertTriangle className="w-3 h-3" /> Verified Text
+                              <AlertTriangle className="w-3 h-3" />{' '}
+                              {isFa ? 'متن بازبینی‌شده' : 'Verified Text'}
                             </span>
                           )}
                           {hasRecharge && (
@@ -1182,8 +1308,10 @@ export function SummonsPanel({
                                     selectedSummon.id,
                                     (s) => ({
                                       ...s,
-                                      traits: s.traits.map((t) =>
-                                        t.id === tr.id ? { ...t, rechargeAvailable: !available } : t,
+                                      traits: s.traits.map((item) =>
+                                        item.id === tr.id
+                                          ? { ...item, rechargeAvailable: !available }
+                                          : item,
                                       ),
                                     }),
                                     `Toggled ${selectedSummon.name} ${tr.name} recharge`,
@@ -1195,7 +1323,8 @@ export function SummonsPanel({
                                     : 'bg-zinc-900 border-zinc-700 text-zinc-400'
                                 }`}
                               >
-                                Recharge {tr.recharge}: {available ? 'Ready' : 'Expended'}
+                                {isFa ? `بازشارژ ${tr.recharge}` : `Recharge ${tr.recharge}`}:{' '}
+                                {available ? t('ready') : t('expended')}
                               </button>
                               <button
                                 type="button"
@@ -1204,18 +1333,18 @@ export function SummonsPanel({
                                     selectedSummon,
                                     'traits',
                                     tr.id,
-                                    tr.name,
+                                    trTrait.name,
                                     tr.recharge || '5-6',
                                   )
                                 }
-                                className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-violet-200 text-[10px]"
+                                className="px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-400/40 text-violet-200 text-[10px] font-mono-num"
                               >
                                 1d6
                               </button>
                             </div>
                           )}
                         </div>
-                        <p className="text-xs text-zinc-300 leading-relaxed">{tr.text}</p>
+                        <p className="text-xs text-zinc-300 leading-relaxed">{trTrait.desc}</p>
                       </div>
                     );
                   })}
@@ -1233,29 +1362,40 @@ export function SummonsPanel({
                 <div className="lg:col-span-7 flex flex-col gap-4">
                   <div className="rounded-lg bg-violet-950/25 border border-violet-400/25 px-3 py-2 text-xs text-violet-200 flex items-center gap-2">
                     <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    Commanding {selectedSummon.name} costs Melly a{' '}
-                    <strong>{formatActionLabel(selectedSummon.summoning.commandAction || rules.commandAction)}</strong>.
+                    <span>
+                      {t('commandNotice', {
+                        name: trEntry(
+                          sheet.fa,
+                          `sum:${selectedSummon.id}:meta`,
+                          selectedSummon.name,
+                        ).name,
+                        action: formatActionLabel(
+                          selectedSummon.summoning.commandAction || rules.commandAction,
+                          isFa,
+                        ),
+                      })}
+                    </span>
                   </div>
 
                   {renderActionSection(
                     selectedSummon,
                     'actions',
-                    'Actions',
-                    'Attacks & Special Actions',
+                    t('actionsTitle'),
+                    isFa ? 'حملات و کنش‌های ویژه' : 'Attacks & Special Actions',
                     'bg-amber-500/20 border-amber-400/35 text-amber-200',
                   )}
                   {renderActionSection(
                     selectedSummon,
                     'bonusActions',
-                    'Bonus Actions',
-                    'Swift Maneuvers',
+                    t('bonusActionsTitle'),
+                    isFa ? 'حرکات سریع' : 'Swift Maneuvers',
                     'bg-emerald-500/20 border-emerald-400/35 text-emerald-200',
                   )}
                   {renderActionSection(
                     selectedSummon,
                     'reactions',
-                    'Reactions',
-                    'Triggered Defenses',
+                    t('reactionsTitle'),
+                    isFa ? 'دفاع‌های واکنشی' : 'Triggered Defenses',
                     'bg-violet-500/20 border-violet-400/35 text-violet-200',
                   )}
                 </div>

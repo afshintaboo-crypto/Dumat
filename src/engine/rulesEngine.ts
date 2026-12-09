@@ -499,6 +499,7 @@ export function normalizeSheet(
     forms: Array.isArray(raw.forms) ? raw.forms : [],
     activeFormId: raw.activeFormId ?? null,
     notes: { ...base.notes, ...(raw.notes ?? {}) },
+    fa: raw.fa && typeof raw.fa === 'object' ? raw.fa : undefined,
     meta: { ...base.meta, ...(raw.meta ?? {}) },
   };
 }

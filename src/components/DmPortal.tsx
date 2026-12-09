@@ -24,6 +24,7 @@ import type {
 } from '../types/codex';
 import { CharacterCrest, OrnateCard } from './FantasyArt';
 import { DmCodexImportCard } from './DmCodexImportCard';
+import { useI18n } from '../i18n/I18nContext';
 
 interface DmLoginProps {
   onLogin: (secretKey: string) => Promise<void>;
@@ -31,6 +32,7 @@ interface DmLoginProps {
 }
 
 export function DmLoginGate({ onLogin, onCancel }: DmLoginProps) {
+  const { t, isFa } = useI18n();
   const [secretKey, setSecretKey] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -44,7 +46,13 @@ export function DmLoginGate({ onLogin, onCancel }: DmLoginProps) {
       await onLogin(secretKey);
       setSecretKey('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : isFa
+            ? 'احراز هویت ناموفق بود.'
+            : 'Authentication failed.',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -59,26 +67,24 @@ export function DmLoginGate({ onLogin, onCancel }: DmLoginProps) {
           </div>
           <div>
             <h2 className="font-display text-xl font-bold text-amber-100">
-              Dungeon Master Sanctum
+              {t('dmSanctumTitle')}
             </h2>
-            <p className="text-xs text-zinc-400">
-              Verified privately against your Supabase server secret
-            </p>
+            <p className="text-xs text-zinc-400">{t('dmSanctumVerify')}</p>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1.5 text-xs text-zinc-300">
-            Private DM Secret Key
+            {t('dmSecretLabel')}
             <div className="relative">
-              <KeyRound className="w-4 h-4 text-amber-300/70 absolute left-3 top-1/2 -translate-y-1/2" />
+              <KeyRound className="w-4 h-4 text-amber-300/70 absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="password"
                 autoFocus
                 value={secretKey}
                 onChange={(e) => setSecretKey(e.target.value)}
-                placeholder="Enter your private DM_SECRET_KEY..."
-                className="w-full rounded-lg bg-black/60 border border-violet-400/35 pl-9 pr-3 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
+                placeholder={t('dmSecretPlaceholder')}
+                className="w-full rounded-lg bg-black/60 border border-violet-400/35 ps-9 pe-3 py-2.5 text-sm text-amber-100 focus:outline-none focus:border-amber-400"
               />
             </div>
           </label>
@@ -96,7 +102,7 @@ export function DmLoginGate({ onLogin, onCancel }: DmLoginProps) {
               onClick={onCancel}
               className="px-3.5 py-2 rounded-lg text-xs text-zinc-400 hover:text-zinc-200"
             >
-              Back to Player View
+              {t('backToPlayer')}
             </button>
             <button
               type="submit"
@@ -104,7 +110,7 @@ export function DmLoginGate({ onLogin, onCancel }: DmLoginProps) {
               className="px-4 py-2 rounded-lg bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-black font-bold text-xs flex items-center gap-1.5 transition disabled:opacity-50"
             >
               <Lock className="w-3.5 h-3.5" />
-              {submitting ? 'Verifying...' : 'Unlock DM Mode'}
+              {submitting ? t('verifying') : t('unlockDm')}
             </button>
           </div>
         </form>
@@ -146,6 +152,7 @@ export function DmCommandBar({
   onRefreshDm,
   onLogout,
 }: DmDashboardProps) {
+  const { t, isFa } = useI18n();
   const [newName, setNewName] = useState('');
   const [newRuleset, setNewRuleset] = useState<Ruleset>('2014');
   const [newPlayerId, setNewPlayerId] = useState('');
@@ -181,11 +188,9 @@ export function DmCommandBar({
             </div>
             <div>
               <h2 className="font-display text-lg font-bold text-amber-100">
-                Dungeon Master Command Center
+                {t('dmCenterTitle')}
               </h2>
-              <p className="text-xs text-zinc-400">
-                Approve player devices, forge characters, assign sheets &amp; export campaign backups
-              </p>
+              <p className="text-xs text-zinc-400">{t('dmCenterSub')}</p>
             </div>
           </div>
 
@@ -200,7 +205,7 @@ export function DmCommandBar({
               }`}
             >
               <FolderUp className="w-3.5 h-3.5" />
-              Import Codex
+              {t('importCodex')}
             </button>
             <button
               type="button"
@@ -208,7 +213,7 @@ export function DmCommandBar({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-400/40 text-emerald-200 text-xs font-semibold transition"
             >
               <Download className="w-3.5 h-3.5" />
-              Backup JSON
+              {t('backupJson')}
             </button>
             <button
               type="button"
@@ -216,7 +221,7 @@ export function DmCommandBar({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-black/50 hover:bg-rose-950/50 border border-zinc-700 hover:border-rose-500/50 text-zinc-300 hover:text-rose-200 text-xs font-semibold transition"
             >
               <Lock className="w-3.5 h-3.5" />
-              Lock DM Mode
+              {t('lockDm')}
             </button>
           </div>
         </div>
@@ -227,23 +232,20 @@ export function DmCommandBar({
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-display font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
                 <Smartphone className="w-4 h-4 text-emerald-300" />
-                Player Device Approvals
+                {t('deviceApprovals')}
               </h3>
               {pendingDevices.length > 0 && (
                 <span className="px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-200 border border-amber-400/45 text-[10px] font-bold animate-pulse">
-                  {pendingDevices.length} Pending
+                  {t('pendingBadge', { count: pendingDevices.length })}
                 </span>
               )}
             </div>
 
             {pendingDevices.length === 0 && activeDevices.length === 0 && (
-              <p className="text-xs text-zinc-500 py-2">
-                No player devices yet. When a player enters their name, they will appear here for
-                one-click approval.
-              </p>
+              <p className="text-xs text-zinc-500 py-2">{t('noDevicesYet')}</p>
             )}
 
-            <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
+            <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pe-1">
               {pendingDevices.map((d) => (
                 <div
                   key={d.id}
@@ -251,7 +253,7 @@ export function DmCommandBar({
                 >
                   <div className="min-w-0">
                     <div className="font-semibold text-amber-100 truncate">
-                      {d.players?.display_name || 'Player'} •{' '}
+                      {d.players?.display_name || (isFa ? 'بازیکن' : 'Player')} •{' '}
                       <span className="font-mono-num text-emerald-300">{d.verification_code}</span>
                     </div>
                     <div className="text-[11px] text-zinc-400 truncate">{d.device_label}</div>
@@ -261,7 +263,7 @@ export function DmCommandBar({
                       type="button"
                       onClick={() => onApproveDevice(d.id, 'approved')}
                       className="p-1.5 rounded bg-emerald-600/35 hover:bg-emerald-600/60 text-emerald-200 border border-emerald-400/50 transition"
-                      title="Approve device"
+                      title={isFa ? 'تایید دستگاه' : 'Approve device'}
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
@@ -269,7 +271,7 @@ export function DmCommandBar({
                       type="button"
                       onClick={() => onApproveDevice(d.id, 'revoked')}
                       className="p-1.5 rounded bg-rose-600/25 hover:bg-rose-600/50 text-rose-200 border border-rose-500/40 transition"
-                      title="Deny / Revoke"
+                      title={isFa ? 'رد / لغو دسترسی' : 'Deny / Revoke'}
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -286,7 +288,7 @@ export function DmCommandBar({
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                     <div className="min-w-0">
                       <span className="font-medium text-zinc-200 truncate block">
-                        {d.players?.display_name || 'Player'} ({d.device_label})
+                        {d.players?.display_name || (isFa ? 'بازیکن' : 'Player')} ({d.device_label})
                       </span>
                     </div>
                   </div>
@@ -295,7 +297,7 @@ export function DmCommandBar({
                     onClick={() => onApproveDevice(d.id, 'revoked')}
                     className="text-[11px] text-zinc-400 hover:text-rose-300 shrink-0"
                   >
-                    Revoke
+                    {t('revoke')}
                   </button>
                 </div>
               ))}
@@ -307,7 +309,7 @@ export function DmCommandBar({
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-display font-bold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
                 <Users className="w-4 h-4 text-amber-300" />
-                Party Codex ({characters.length})
+                {t('partyCodex', { count: characters.length })}
               </h3>
             </div>
 
@@ -316,7 +318,7 @@ export function DmCommandBar({
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="New character name..."
+                placeholder={t('newCharPlaceholder')}
                 className="sm:col-span-5 rounded-lg bg-black/60 border border-amber-500/25 px-2.5 py-1.5 text-xs text-amber-100 focus:outline-none focus:border-amber-400"
               />
               <select
@@ -324,16 +326,16 @@ export function DmCommandBar({
                 onChange={(e) => setNewRuleset(e.target.value as Ruleset)}
                 className="sm:col-span-3 rounded-lg bg-black/75 border border-amber-500/25 px-2 py-1.5 text-xs text-zinc-100"
               >
-                <option value="2014">2014 5e</option>
-                <option value="2024">2024 5e</option>
-                <option value="homebrew">Homebrew</option>
+                <option value="2014">{isFa ? 'قوانین 2014 5e' : '2014 5e'}</option>
+                <option value="2024">{isFa ? 'قوانین 2024 5e' : '2024 5e'}</option>
+                <option value="homebrew">{isFa ? 'هوم‌برو (سفارشی)' : 'Homebrew'}</option>
               </select>
               <select
                 value={newPlayerId}
                 onChange={(e) => setNewPlayerId(e.target.value)}
                 className="sm:col-span-2 rounded-lg bg-black/75 border border-amber-500/25 px-2 py-1.5 text-xs text-zinc-100"
               >
-                <option value="">Unassigned</option>
+                <option value="">{t('unassigned')}</option>
                 {players.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.display_name}
@@ -345,11 +347,11 @@ export function DmCommandBar({
                 disabled={creating || !newName.trim()}
                 className="sm:col-span-2 rounded-lg bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-black font-bold text-xs py-1.5 px-2 flex items-center justify-center gap-1 transition disabled:opacity-50"
               >
-                <Plus className="w-3.5 h-3.5" /> Create
+                <Plus className="w-3.5 h-3.5" /> {t('create')}
               </button>
             </form>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pe-1">
               {characters.map((char) => {
                 const isSelected = char.id === selectedCharacterId;
                 return (
@@ -365,7 +367,7 @@ export function DmCommandBar({
                       <button
                         type="button"
                         onClick={() => onSelectCharacter(char.id)}
-                        className="flex items-center gap-2 min-w-0 text-left"
+                        className="flex items-center gap-2 min-w-0 text-start"
                       >
                         <span className="p-1.5 rounded-lg bg-black/50 border border-amber-500/25 text-amber-300 shrink-0">
                           <CharacterCrest
@@ -378,7 +380,8 @@ export function DmCommandBar({
                             {char.name}
                           </div>
                           <div className="text-[11px] text-zinc-400 truncate">
-                            Lvl {char.sheet.identity.level} {char.sheet.identity.classSummary}
+                            {t('lvlShort', { lvl: char.sheet.identity.level })}{' '}
+                            {char.sheet.identity.classSummary}
                           </div>
                         </div>
                       </button>
@@ -386,12 +389,16 @@ export function DmCommandBar({
                       <button
                         type="button"
                         onClick={() => {
-                          if (window.confirm(`Archive ${char.name}?`)) {
+                          if (
+                            window.confirm(
+                              isFa ? `آرشیو کردن ${char.name}؟` : `Archive ${char.name}?`,
+                            )
+                          ) {
                             void onDeleteCharacter(char.id);
                           }
                         }}
                         className="text-zinc-500 hover:text-rose-400 p-1 shrink-0"
-                        title="Archive character"
+                        title={isFa ? 'آرشیو شخصیت' : 'Archive character'}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -404,10 +411,10 @@ export function DmCommandBar({
                         onChange={(e) => onAssignCharacter(char.id, e.target.value || null)}
                         className="flex-1 min-w-0 rounded bg-black/60 border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200"
                       >
-                        <option value="">Unassigned (DM only)</option>
+                        <option value="">{t('unassignedDmOnly')}</option>
                         {players.map((p) => (
                           <option key={p.id} value={p.id}>
-                            Player: {p.display_name}
+                            {t('playerPrefix', { name: p.display_name })}
                           </option>
                         ))}
                       </select>

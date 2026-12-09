@@ -11,6 +11,7 @@ import type {
   CompanionCreature,
   CompanionKind,
 } from '../../types/codex';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface CompanionEditorPanelProps {
   companion: CompanionCreature;
@@ -37,6 +38,7 @@ export function CompanionEditorPanel({
   onSave,
   onCancel,
 }: CompanionEditorPanelProps) {
+  const { isFa, t } = useI18n();
   const [draft, setDraft] = useState<CompanionCreature>(() =>
     JSON.parse(JSON.stringify(companion)),
   );
@@ -128,9 +130,9 @@ export function CompanionEditorPanel({
   }
 
   const actionGroups: Array<{ field: 'actions' | 'bonusActions' | 'reactions'; label: string }> = [
-    { field: 'actions', label: 'Actions' },
-    { field: 'bonusActions', label: 'Bonus Actions' },
-    { field: 'reactions', label: 'Reactions' },
+    { field: 'actions', label: t('actionsTitle') },
+    { field: 'bonusActions', label: t('bonusActionsTitle') },
+    { field: 'reactions', label: t('reactionsTitle') },
   ];
 
   return (
@@ -140,7 +142,7 @@ export function CompanionEditorPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-400/20 pb-2.5">
         <h4 className="font-display text-sm font-bold uppercase tracking-wider text-emerald-200">
-          DM Edit Companion: {companion.name}
+          {isFa ? `ویرایش همراه (DM): ${companion.name}` : `DM Edit Companion: ${companion.name}`}
         </h4>
         <div className="flex items-center gap-2">
           <button
@@ -148,13 +150,13 @@ export function CompanionEditorPanel({
             onClick={onCancel}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-black/50 border border-zinc-700 text-xs text-zinc-300"
           >
-            <X className="w-3.5 h-3.5" /> Cancel
+            <X className="w-3.5 h-3.5" /> {isFa ? 'انصراف' : 'Cancel'}
           </button>
           <button
             type="submit"
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold"
           >
-            <Save className="w-3.5 h-3.5" /> Save Companion
+            <Save className="w-3.5 h-3.5" /> {isFa ? 'ذخیره همراه' : 'Save Companion'}
           </button>
         </div>
       </div>
